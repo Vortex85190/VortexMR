@@ -12,7 +12,12 @@
     <Version>1.0.0</Version>
     <Product>VortexMR</Product>
     <Authors>Vortex85190</Authors>
+    <ApplicationIcon>Assets\VortexMR.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\VortexMR.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\VortexMR.Shared\VortexMR.Shared.csproj" />
