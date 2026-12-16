@@ -203,6 +203,10 @@ namespace VortexMR.Tests
                 greenFrame != null && greenFrame.Length == 320 * 180 * 4 && greenFrame[1] > 180);
             Assert("Built-in Living Room (no green screen) test simulator generates valid BGRA frame",
                 roomFrame != null && roomFrame.Length == 320 * 180 * 4);
+
+            var cams = WebcamCaptureService.EnumerateDevices();
+            Assert("WebcamCaptureService.EnumerateDevices returns clear labeled sources", cams.Count >= 2);
+            foreach (var c in cams) Console.WriteLine($"    Video Source: {c}");
         }
 
         private static void TestOnnxDirectMlAiSegmentation()

@@ -245,7 +245,8 @@ namespace VortexMR.App
             // 3. Fetch latest latency-synced webcam frame & run optional AI/Diff matte
             bool hasWebcam = _webcam.TryGetFrame(out byte[] camBgra, out int camW, out int camH);
             bool hasAiMatte = false;
-            WebcamShortText.Text = $"Webcam : {_webcam.StatusMessage}";
+            WebcamShortText.Text = $"Source : {_webcam.StatusMessage}";
+            ActiveSourceInfoText.Text = _webcam.IsRunning ? $"En cours : {_webcam.StatusMessage}" : "Aucune source active — clique « Démarrer la source »";
 
             if (hasWebcam)
             {
@@ -502,12 +503,23 @@ namespace VortexMR.App
 
         private void RefreshWebcams_Click(object sender, RoutedEventArgs e) => RefreshWebcamList();
 
+        private void WebcamCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoadingUi || !_webcam.IsRunning) return;
+            if (WebcamCombo.SelectedItem is WebcamDeviceInfo info)
+            {
+                _settings.WebcamIndex = info.Index;
+                _settings.Save();
+                _webcam.Start(info.Index, _settings.OutputWidth, _settings.OutputHeight, _settings.TargetFps, info.FilePath);
+            }
+        }
+
         private void ToggleWebcam_Click(object sender, RoutedEventArgs e)
         {
             if (_webcam.IsRunning)
             {
                 _webcam.Stop();
-                BtnToggleWebcam.Content = "Démarrer Webcam";
+                BtnToggleWebcam.Content = "Démarrer la source";
             }
             else
             {
@@ -516,7 +528,7 @@ namespace VortexMR.App
                 _settings.WebcamIndex = devIdx;
                 _settings.Save();
                 _webcam.Start(devIdx, _settings.OutputWidth, _settings.OutputHeight, _settings.TargetFps, info?.FilePath);
-                BtnToggleWebcam.Content = "Arrêter Source";
+                BtnToggleWebcam.Content = "Arrêter la source";
             }
         }
 
@@ -530,7 +542,7 @@ namespace VortexMR.App
             if (dlg.ShowDialog() == true)
             {
                 _webcam.Start(WebcamDeviceInfo.VideoFileIndex, _settings.OutputWidth, _settings.OutputHeight, _settings.TargetFps, dlg.FileName);
-                BtnToggleWebcam.Content = "Arrêter Source";
+                BtnToggleWebcam.Content = "Arrêter la source";
             }
         }
 

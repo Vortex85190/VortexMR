@@ -16,7 +16,7 @@ namespace VortexMR.App.Engine
         public int Index { get; set; }
         public string Name { get; set; }
         public string FilePath { get; set; }
-        public override string ToString() => Index >= 0 ? $"{Index}: {Name}" : Name;
+        public override string ToString() => Index >= 0 ? $"[Caméra] {Name}" : Name;
     }
 
     /// <summary>
@@ -65,41 +65,50 @@ namespace VortexMR.App.Engine
         {
             var list = new List<WebcamDeviceInfo>();
 
-            // Fast probe of indices 0..5 via DirectShow (avoiding long hangs)
-            for (int i = 0; i < 6; i++)
+            // Fast, exact DirectShow FriendlyName enumeration (matches OpenCV DSHOW indices 0..N!)
+            var dshowDevices = DirectShowDeviceEnumerator.GetVideoInputDevices();
+            foreach (var (idx, friendlyName) in dshowDevices)
             {
-                try
+                list.Add(new WebcamDeviceInfo
                 {
-                    using var cap = new VideoCapture(i, VideoCaptureAPIs.DSHOW);
-                    if (cap.IsOpened())
-                    {
-                        int w = (int)cap.Get(VideoCaptureProperties.FrameWidth);
-                        int h = (int)cap.Get(VideoCaptureProperties.FrameHeight);
-                        list.Add(new WebcamDeviceInfo
-                        {
-                            Index = i,
-                            Name = $"Caméra #{i + 1} ({(w > 0 ? $"{w}x{h}" : "DirectShow")})"
-                        });
-                    }
-                }
-                catch { }
+                    Index = idx,
+                    Name = friendlyName
+                });
             }
 
+            // Fallback probe only if COM DirectShow returned nothing
             if (list.Count == 0)
             {
-                // Still show built-in test simulators first when no physical webcam is plugged in!
+                for (int i = 0; i < 4; i++)
+                {
+                    try
+                    {
+                        using var cap = new VideoCapture(i, VideoCaptureAPIs.DSHOW);
+                        if (cap.IsOpened())
+                        {
+                            int w = (int)cap.Get(VideoCaptureProperties.FrameWidth);
+                            int h = (int)cap.Get(VideoCaptureProperties.FrameHeight);
+                            list.Add(new WebcamDeviceInfo
+                            {
+                                Index = i,
+                                Name = $"Webcam #{i + 1} ({(w > 0 ? $"{w}x{h}" : "USB")})"
+                            });
+                        }
+                    }
+                    catch { }
+                }
             }
 
-            // Always provide built-in test cameras so anyone can test Chroma Key, AI, Calibration & OBS without a webcam/green screen!
+            // Built-in test sources clearly labeled separately from real cameras
             list.Add(new WebcamDeviceInfo
             {
                 Index = WebcamDeviceInfo.TestGreenScreenIndex,
-                Name = "[TEST] Simulateur Joueur + Fond Vert (Chroma Key)"
+                Name = "[Test intégré] Joueur animé sur Fond Vert"
             });
             list.Add(new WebcamDeviceInfo
             {
                 Index = WebcamDeviceInfo.TestRoomNoGreenIndex,
-                Name = "[TEST] Simulateur Salon (Sans fond vert / Test IA)"
+                Name = "[Test intégré] Joueur animé en Salon (sans fond vert)"
             });
             return list;
         }
