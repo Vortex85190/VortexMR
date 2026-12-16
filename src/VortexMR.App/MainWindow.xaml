@@ -142,7 +142,8 @@
                                     <ComboBox x:Name="WebcamCombo"/>
                                     <WrapPanel Margin="0,6,0,4">
                                         <Button x:Name="BtnToggleWebcam" Content="Démarrer Webcam" Style="{StaticResource PrimaryButton}" Click="ToggleWebcam_Click" Margin="0,0,6,6"/>
-                                        <Button Content="Actualiser caméras" Click="RefreshWebcams_Click" Margin="0,0,0,6"/>
+                                        <Button Content="Vidéo / Image..." Click="OpenMediaFile_Click" Margin="0,0,6,6"/>
+                                        <Button Content="Actualiser" Click="RefreshWebcams_Click" Margin="0,0,0,6"/>
                                     </WrapPanel>
 
                                     <CheckBox x:Name="ChkMirrorWebcam" Content="Effet miroir horizontal" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>

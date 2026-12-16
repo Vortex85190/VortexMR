@@ -45,6 +45,7 @@ namespace VortexMR.Tests
             TestCameraCalibrationSolver();
             TestBeatSaberAutoDiscovery();
             TestHlslShaderAndD3D11Compositor();
+            TestSyntheticTestCameras();
             TestD3D11ZeroCopySharedTextureInterop();
             TestSpout2SharedMemoryProtocol();
 
@@ -151,6 +152,16 @@ namespace VortexMR.Tests
             bool rendered = comp.RenderComposite(cfg, PreviewViewMode.Composite, false, false, false, ref buf);
             Assert("Direct3D11 Compositor renders valid BGRA frame buffer",
                 rendered && buf != null && buf.Length == 640 * 360 * 4);
+        }
+
+        private static void TestSyntheticTestCameras()
+        {
+            byte[] greenFrame = WebcamCaptureService.RenderSyntheticFrame(isGreenScreen: true, drawPlayer: true, 320, 180, 0.5);
+            byte[] roomFrame = WebcamCaptureService.RenderSyntheticFrame(isGreenScreen: false, drawPlayer: true, 320, 180, 0.5);
+            Assert("Built-in Green Screen test simulator generates valid 320x180 BGRA frame",
+                greenFrame != null && greenFrame.Length == 320 * 180 * 4 && greenFrame[1] > 180);
+            Assert("Built-in Living Room (no green screen) test simulator generates valid BGRA frame",
+                roomFrame != null && roomFrame.Length == 320 * 180 * 4);
         }
 
         private static void TestD3D11ZeroCopySharedTextureInterop()

@@ -379,8 +379,8 @@ namespace VortexMR.App
             WebcamCombo.ItemsSource = cams;
             if (cams.Count > 0)
             {
-                int idx = Math.Clamp(_settings.WebcamIndex, 0, cams.Count - 1);
-                WebcamCombo.SelectedIndex = idx;
+                int found = cams.FindIndex(c => c.Index == _settings.WebcamIndex);
+                WebcamCombo.SelectedIndex = found >= 0 ? found : 0;
             }
         }
 
@@ -395,11 +395,26 @@ namespace VortexMR.App
             }
             else
             {
-                int devIdx = WebcamCombo.SelectedItem is WebcamDeviceInfo info ? info.Index : 0;
+                var info = WebcamCombo.SelectedItem as WebcamDeviceInfo;
+                int devIdx = info != null ? info.Index : WebcamDeviceInfo.TestGreenScreenIndex;
                 _settings.WebcamIndex = devIdx;
                 _settings.Save();
-                _webcam.Start(devIdx, _settings.OutputWidth, _settings.OutputHeight, _settings.TargetFps);
-                BtnToggleWebcam.Content = "Arrêter Webcam";
+                _webcam.Start(devIdx, _settings.OutputWidth, _settings.OutputHeight, _settings.TargetFps, info?.FilePath);
+                BtnToggleWebcam.Content = "Arrêter Source";
+            }
+        }
+
+        private void OpenMediaFile_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Choisis une vidéo ou image de test (ex. personne sur fond vert ou salon)",
+                Filter = "Vidéos & Images|*.mp4;*.mkv;*.mov;*.avi;*.webm;*.png;*.jpg;*.jpeg;*.webp|Tous les fichiers|*.*"
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                _webcam.Start(WebcamDeviceInfo.VideoFileIndex, _settings.OutputWidth, _settings.OutputHeight, _settings.TargetFps, dlg.FileName);
+                BtnToggleWebcam.Content = "Arrêter Source";
             }
         }
 

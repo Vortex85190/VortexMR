@@ -9,9 +9,14 @@ namespace VortexMR.App.Engine
 {
     public sealed class WebcamDeviceInfo
     {
+        public const int TestGreenScreenIndex = -1;
+        public const int TestRoomNoGreenIndex = -2;
+        public const int VideoFileIndex = -3;
+
         public int Index { get; set; }
         public string Name { get; set; }
-        public override string ToString() => $"{Index}: {Name}";
+        public string FilePath { get; set; }
+        public override string ToString() => Index >= 0 ? $"{Index}: {Name}" : Name;
     }
 
     /// <summary>
@@ -41,6 +46,7 @@ namespace VortexMR.App.Engine
         private long _frameCounter;
         private byte[] _bgSnapshotBgra;
         private int _bgSnapW, _bgSnapH;
+        private int _activeSourceIndex;
 
         public bool IsRunning => _running;
         public int FrameWidth => _frameWidth;
@@ -81,15 +87,54 @@ namespace VortexMR.App.Engine
 
             if (list.Count == 0)
             {
-                list.Add(new WebcamDeviceInfo { Index = 0, Name = "Aucune webcam détectée (index 0)" });
+                // Still show built-in test simulators first when no physical webcam is plugged in!
             }
+
+            // Always provide built-in test cameras so anyone can test Chroma Key, AI, Calibration & OBS without a webcam/green screen!
+            list.Add(new WebcamDeviceInfo
+            {
+                Index = WebcamDeviceInfo.TestGreenScreenIndex,
+                Name = "[TEST] Simulateur Joueur + Fond Vert (Chroma Key)"
+            });
+            list.Add(new WebcamDeviceInfo
+            {
+                Index = WebcamDeviceInfo.TestRoomNoGreenIndex,
+                Name = "[TEST] Simulateur Salon (Sans fond vert / Test IA)"
+            });
             return list;
         }
 
-        public void Start(int deviceIndex, int preferredWidth = 1280, int preferredHeight = 720, int preferredFps = 60)
+        public void Start(int deviceIndex, int preferredWidth = 1280, int preferredHeight = 720, int preferredFps = 60, string mediaFilePath = null)
         {
             Stop();
             _running = true;
+            _activeSourceIndex = deviceIndex;
+
+            if (deviceIndex == WebcamDeviceInfo.TestGreenScreenIndex || deviceIndex == WebcamDeviceInfo.TestRoomNoGreenIndex)
+            {
+                bool isGreen = deviceIndex == WebcamDeviceInfo.TestGreenScreenIndex;
+                StatusMessage = isGreen ? "Simulateur Fond Vert actif" : "Simulateur Salon actif";
+                _captureThread = new Thread(() => SyntheticLoop(isGreen, preferredWidth, preferredHeight, preferredFps))
+                {
+                    IsBackground = true,
+                    Name = "VortexMR.TestCamera"
+                };
+                _captureThread.Start();
+                return;
+            }
+
+            if (deviceIndex == WebcamDeviceInfo.VideoFileIndex && !string.IsNullOrEmpty(mediaFilePath))
+            {
+                StatusMessage = $"Lecture média : {System.IO.Path.GetFileName(mediaFilePath)}";
+                _captureThread = new Thread(() => MediaFileLoop(mediaFilePath, preferredFps))
+                {
+                    IsBackground = true,
+                    Name = "VortexMR.MediaCamera"
+                };
+                _captureThread.Start();
+                return;
+            }
+
             StatusMessage = $"Ouverture caméra #{deviceIndex + 1}...";
 
             _captureThread = new Thread(() => CaptureLoop(deviceIndex, preferredWidth, preferredHeight, preferredFps))
@@ -118,6 +163,19 @@ namespace VortexMR.App.Engine
 
         public void CaptureEmptyBackgroundSnapshot()
         {
+            // In synthetic room test mode, generate the exact empty room (without player) instantly!
+            if (_activeSourceIndex == WebcamDeviceInfo.TestRoomNoGreenIndex && _frameWidth > 0 && _frameHeight > 0)
+            {
+                byte[] emptyRoom = RenderSyntheticFrame(isGreenScreen: false, drawPlayer: false, _frameWidth, _frameHeight, 0.0);
+                lock (_lock)
+                {
+                    _bgSnapshotBgra = emptyRoom;
+                    _bgSnapW = _frameWidth;
+                    _bgSnapH = _frameHeight;
+                }
+                return;
+            }
+
             lock (_lock)
             {
                 if (_latestBgra != null && _frameWidth > 0 && _frameHeight > 0)
@@ -236,6 +294,224 @@ namespace VortexMR.App.Engine
             g = (float)(sg / (count * 255.0));
             b = (float)(sb / (count * 255.0));
             return true;
+        }
+
+        /// <summary>
+        /// Renders a crisp synthetic test frame (either Green Screen Studio or Living Room)
+        /// with an animated VR player silhouette holding Beat Saber controllers so users can test
+        /// Chroma Key, Despill, AI Matte, Background Diff, Crop, Latency, and OBS outputs with zero hardware!
+        /// </summary>
+        public static byte[] RenderSyntheticFrame(bool isGreenScreen, bool drawPlayer, int w, int h, double timeSec)
+        {
+            using var mat = new Mat(h, w, MatType.CV_8UC4);
+
+            if (isGreenScreen)
+            {
+                // Slightly non-uniform realistic green screen (B=46, G=205, R=24)
+                mat.SetTo(new Scalar(46, 205, 24, 255));
+                // Subtle studio lighting hotspot in center
+                Cv2.Ellipse(mat, new Point(w / 2, h / 2), new Size((int)(w * 0.42), (int)(h * 0.44)),
+                    0, 0, 360, new Scalar(52, 222, 30, 255), -1);
+                Cv2.GaussianBlur(mat, mat, new Size(51, 51), 0);
+            }
+            else
+            {
+                // Stylized living room background (wall, baseboard, floor, window, shelf)
+                mat.SetTo(new Scalar(68, 56, 52, 255)); // warm dark slate wall
+                int floorY = (int)(h * 0.78);
+                Cv2.Rectangle(mat, new Rect(0, floorY, w, h - floorY), new Scalar(42, 48, 62, 255), -1);
+                Cv2.Line(mat, new Point(0, floorY), new Point(w, floorY), new Scalar(95, 95, 105, 255), 3);
+
+                // Window on left
+                Cv2.Rectangle(mat, new Rect((int)(w * 0.08), (int)(h * 0.14), (int)(w * 0.22), (int)(h * 0.40)), new Scalar(180, 155, 130, 255), -1);
+                Cv2.Rectangle(mat, new Rect((int)(w * 0.08), (int)(h * 0.14), (int)(w * 0.22), (int)(h * 0.40)), new Scalar(45, 45, 50, 255), 5);
+                Cv2.Line(mat, new Point((int)(w * 0.19), (int)(h * 0.14)), new Point((int)(w * 0.19), (int)(h * 0.54)), new Scalar(45, 45, 50, 255), 4);
+
+                // Bookshelf / frame on right
+                Cv2.Rectangle(mat, new Rect((int)(w * 0.74), (int)(h * 0.22), (int)(w * 0.18), (int)(h * 0.30)), new Scalar(90, 72, 110, 255), -1);
+                Cv2.Rectangle(mat, new Rect((int)(w * 0.74), (int)(h * 0.22), (int)(w * 0.18), (int)(h * 0.30)), new Scalar(35, 35, 40, 255), 4);
+            }
+
+            if (drawPlayer)
+            {
+                double swayX = Math.Sin(timeSec * 1.4) * (w * 0.035);
+                double bobY = Math.Abs(Math.Sin(timeSec * 2.8)) * (h * 0.012);
+                int cx = (int)(w * 0.50 + swayX);
+                int headY = (int)(h * 0.26 + bobY);
+                int shoulderY = (int)(h * 0.40 + bobY);
+                int hipY = (int)(h * 0.67 + bobY);
+                int footY = (int)(h * 0.94);
+
+                // Legs (dark jeans)
+                Cv2.Line(mat, new Point(cx - (int)(w * 0.04), hipY), new Point(cx - (int)(w * 0.055), footY), new Scalar(58, 42, 34, 255), (int)(w * 0.042));
+                Cv2.Line(mat, new Point(cx + (int)(w * 0.04), hipY), new Point(cx + (int)(w * 0.055), footY), new Scalar(58, 42, 34, 255), (int)(w * 0.042));
+
+                // Torso (stylish hoodie)
+                var torsoPts = new[]
+                {
+                    new Point(cx - (int)(w * 0.085), shoulderY),
+                    new Point(cx + (int)(w * 0.085), shoulderY),
+                    new Point(cx + (int)(w * 0.068), hipY),
+                    new Point(cx - (int)(w * 0.068), hipY)
+                };
+                Cv2.FillConvexPoly(mat, torsoPts, new Scalar(72, 52, 42, 255));
+
+                // Subtle cyan chest stripe
+                Cv2.Line(mat, new Point(cx - (int)(w * 0.06), shoulderY + (int)(h * 0.09)),
+                    new Point(cx + (int)(w * 0.06), shoulderY + (int)(h * 0.09)), new Scalar(235, 175, 50, 255), 5);
+
+                // Animated left & right arms holding VR controllers!
+                double lSwing = Math.Sin(timeSec * 2.2) * (h * 0.09);
+                double rSwing = Math.Cos(timeSec * 2.2) * (h * 0.09);
+                var lSh = new Point(cx - (int)(w * 0.085), shoulderY + (int)(h * 0.02));
+                var rSh = new Point(cx + (int)(w * 0.085), shoulderY + (int)(h * 0.02));
+                var lHand = new Point(cx - (int)(w * 0.19), (int)(h * 0.48 + lSwing));
+                var rHand = new Point(cx + (int)(w * 0.19), (int)(h * 0.48 + rSwing));
+
+                Cv2.Line(mat, lSh, lHand, new Scalar(80, 58, 48, 255), (int)(w * 0.032));
+                Cv2.Line(mat, rSh, rHand, new Scalar(80, 58, 48, 255), (int)(w * 0.032));
+
+                // Hands + glowing controller markers (Red left, Blue right)
+                Cv2.Circle(mat, lHand, (int)(w * 0.018), new Scalar(155, 185, 225, 255), -1);
+                Cv2.Circle(mat, rHand, (int)(w * 0.018), new Scalar(155, 185, 225, 255), -1);
+                Cv2.Circle(mat, lHand, (int)(w * 0.010), new Scalar(60, 50, 240, 255), -1);
+                Cv2.Circle(mat, rHand, (int)(w * 0.010), new Scalar(245, 165, 45, 255), -1);
+
+                // Head & VR Headset
+                int headR = (int)(h * 0.082);
+                Cv2.Circle(mat, new Point(cx, headY), headR, new Scalar(165, 192, 228, 255), -1);
+                // Hair cap
+                Cv2.Ellipse(mat, new Point(cx, headY - (int)(headR * 0.25)), new Size(headR + 3, (int)(headR * 0.85)),
+                    0, 180, 360, new Scalar(48, 42, 38, 255), -1);
+                // VR Visor
+                Cv2.Rectangle(mat, new Rect(cx - (int)(headR * 0.92), headY - (int)(headR * 0.30),
+                    (int)(headR * 1.84), (int)(headR * 0.62)), new Scalar(235, 235, 240, 255), -1);
+                Cv2.Rectangle(mat, new Rect(cx - (int)(headR * 0.80), headY - (int)(headR * 0.18),
+                    (int)(headR * 1.60), (int)(headR * 0.38)), new Scalar(30, 32, 38, 255), -1);
+
+                // Subtle green edge spill on shoulders in green-screen mode so user can test Despill slider!
+                if (isGreenScreen)
+                {
+                    Cv2.Line(mat, lSh, new Point(cx - (int)(w * 0.088), hipY), new Scalar(45, 185, 40, 255), 3);
+                    Cv2.Line(mat, rSh, new Point(cx + (int)(w * 0.088), hipY), new Scalar(45, 185, 40, 255), 3);
+                }
+            }
+
+            int byteCount = w * h * 4;
+            byte[] copy = new byte[byteCount];
+            Marshal.Copy(mat.Data, copy, 0, byteCount);
+            return copy;
+        }
+
+        private void PushFrameToRing(byte[] bgra, int w, int h)
+        {
+            long tsMs = Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
+            lock (_lock)
+            {
+                _frameWidth = w;
+                _frameHeight = h;
+                _latestBgra = bgra;
+                _ring.Enqueue(new TimedFrame
+                {
+                    TimestampMs = tsMs,
+                    Width = w,
+                    Height = h,
+                    Bgra = bgra
+                });
+                while (_ring.Count > 36) _ring.Dequeue();
+            }
+            Interlocked.Increment(ref _frameCounter);
+        }
+
+        private void SyntheticLoop(bool isGreenScreen, int prefW, int prefH, int prefFps)
+        {
+            int w = Math.Clamp(prefW, 320, 1920);
+            int h = Math.Clamp(prefH, 180, 1080);
+            int sleepMs = Math.Max(10, 1000 / Math.Clamp(prefFps, 15, 60));
+            var sw = Stopwatch.StartNew();
+
+            while (_running)
+            {
+                byte[] frame = RenderSyntheticFrame(isGreenScreen, drawPlayer: true, w, h, sw.Elapsed.TotalSeconds);
+                PushFrameToRing(frame, w, h);
+                StatusMessage = isGreenScreen ? $"TEST Fond Vert ({w}x{h})" : $"TEST Salon IA ({w}x{h})";
+                Thread.Sleep(sleepMs);
+            }
+        }
+
+        private void MediaFileLoop(string path, int prefFps)
+        {
+            try
+            {
+                string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+                bool isImage = ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".webp";
+
+                if (isImage)
+                {
+                    using var img = Cv2.ImRead(path, ImreadModes.Color);
+                    if (img.Empty())
+                    {
+                        StatusMessage = "Image illisible";
+                        _running = false;
+                        return;
+                    }
+                    using var bgra = new Mat();
+                    Cv2.CvtColor(img, bgra, ColorConversionCodes.BGR2BGRA);
+                    int w = bgra.Cols, h = bgra.Rows;
+                    byte[] copy = new byte[w * h * 4];
+                    Marshal.Copy(bgra.Data, copy, 0, copy.Length);
+
+                    while (_running)
+                    {
+                        PushFrameToRing(copy, w, h);
+                        StatusMessage = $"Image : {w}x{h}";
+                        Thread.Sleep(33);
+                    }
+                    return;
+                }
+
+                using var cap = new VideoCapture(path);
+                if (!cap.IsOpened())
+                {
+                    StatusMessage = "Impossible d'ouvrir la vidéo";
+                    _running = false;
+                    return;
+                }
+
+                double fps = cap.Fps;
+                int sleepMs = Math.Clamp((int)(1000.0 / (fps > 1 && fps < 121 ? fps : prefFps)), 8, 66);
+                using var bgrMat = new Mat();
+                using var bgraMat = new Mat();
+
+                while (_running)
+                {
+                    if (!cap.Read(bgrMat) || bgrMat.Empty())
+                    {
+                        cap.Set(VideoCaptureProperties.PosFrames, 0);
+                        if (!cap.Read(bgrMat) || bgrMat.Empty())
+                        {
+                            Thread.Sleep(30);
+                            continue;
+                        }
+                    }
+
+                    Cv2.CvtColor(bgrMat, bgraMat, ColorConversionCodes.BGR2BGRA);
+                    int w = bgraMat.Cols, h = bgraMat.Rows;
+                    byte[] copy = new byte[w * h * 4];
+                    Marshal.Copy(bgraMat.Data, copy, 0, copy.Length);
+                    PushFrameToRing(copy, w, h);
+                    StatusMessage = $"Vidéo : {w}x{h}";
+                    Thread.Sleep(sleepMs);
+                }
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Erreur média : {ex.Message}";
+            }
+            finally
+            {
+                _running = false;
+            }
         }
 
         private void CaptureLoop(int deviceIndex, int prefW, int prefH, int prefFps)
