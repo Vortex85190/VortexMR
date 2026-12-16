@@ -1,13 +1,20 @@
-# VortexMR — Mixed Reality simplifiée pour Beat Saber (Toutes Versions)
+# VortexMR — Mixed Reality Universelle pour Jeux VR (Alternative simple à LIV)
 
-**VortexMR** est une alternative ultra-simple, légère et open-source à **LIV** pour filmer tes parties de **Beat Saber en Mixed Reality** (toi dans le jeu, avec les sabres, notes et murs qui passent devant ET derrière toi), compatible **de la première version de Beat Saber jusqu'à la dernière (`1.0` → `1.29.1` → `1.40.8` → `1.47.0+` Unity 6)**.
+**VortexMR** est une alternative ultra-simple, légère et open-source à **LIV** pour filmer tes parties de **VR en Mixed Reality** (toi dans le jeu, avec les objets/sabres qui passent devant ET derrière toi), compatible avec **Beat Saber de la première version à la dernière (`1.0` → `1.47.0+` Unity 6)** ET **tous les grands jeux PCVR** (*Pistol Whip, Synth Riders, Gorilla Tag, Blade & Sorcery, BONELAB, BONEWORKS, Superhot VR, Half-Life: Alyx, Ragnarock, Job Simulator, Pavlov VR, VTOL VR, H3VR, Into the Radius, Eleven Table Tennis, Audio Trip, OhShape, Tilt Brush, Walkabout Mini Golf, RUMBLE, Phasmophobia, VRChat, Kayak VR…*).
 
 ---
 
-## Pourquoi VortexMR fonctionne sur toutes les versions de Beat Saber ?
-Contrairement aux mods classiques qui cassent à chaque mise à jour de Beat Saber :
-- Le mini-plugin **`VortexMR.Bridge.dll` (~25 Ko)** ne référence **aucune classe interne de Beat Saber** (zéro dépendance à `Main.dll`, `SiraUtil`, `BSML` ou `Harmony`). Il utilise uniquement `UnityEngine.CoreModule` + `BSIPA` et lit les manettes VR par réflexion compatible de Unity 2018 jusqu'à Unity 6.
-- Le rendu **Arrière-plan (Background)** + **Premier-plan (Foreground)** est transféré en **zéro-copie VRAM (DirectX 11 Shared Texture)** vers l'application autonome **`VortexMR.exe`** (0 % d'impact quand VortexMR est fermé, impact quasi nul en jeu).
+## Comment VortexMR prend en charge tous les jeux VR ?
+VortexMR embarque **3 moteurs de capture complémentaires** sélectionnables en 1 clic dans l'onglet **`1. Jeux VR`** :
+1. **Bridges GPU Zéro-Copie DirectX 11 (`BSIPA` + `BepInEx` + `MelonLoader`)** :
+   - **`VortexMR.Bridge.dll` (BSIPA)** : Beat Saber de `1.0` jusqu'à `1.47.0+` (Unity 2018 → Unity 6), sans aucune dépendance à `Main.dll`, `SiraUtil` ou `BSML`.
+   - **`VortexMR.Bridge.BepInEx.dll` (BepInEx 5)** : Gorilla Tag, Blade & Sorcery, H3VR, VTOL VR, Phasmophobia, etc.
+   - **`VortexMR.Bridge.MelonLoader.dll` (MelonLoader)** : BONELAB, BONEWORKS, Synth Riders, Pistol Whip, Audio Trip, RUMBLE, etc.
+   - Rend **Arrière-plan (Background)** + **Premier-plan (Foreground)** en zéro-copie VRAM (`D3D11_RESOURCE_MISC_SHARED`) → 0 % d'impact quand VortexMR est fermé.
+2. **Mode Natif SteamVR 4-Quadrants (`externalcamera.cfg` — Zéro mod)** :
+   - Génère automatiquement `externalcamera.cfg` dans le jeu et découpe sur le GPU la fenêtre 4 quadrants (Foreground + Alpha + Background) des jeux Unity/SteamVR non moddés (*Superhot VR, Job Simulator, Tilt Brush, Space Pirate Trainer, Beat Saber SteamVR…*).
+3. **Mode Capture Fenêtre 2D (100 % des jeux PCVR)** :
+   - Capture la fenêtre de n'importe quel jeu Unreal / Source 2 (*Half-Life: Alyx, Ragnarock, Pavlov, Kayak VR, Moss…*) pour t'incruster proprement en fond vert ou détourage IA.
 
 ---
 
@@ -21,6 +28,7 @@ Contrairement aux mods classiques qui cassent à chaque mise à jour de Beat Sab
 
 ### 2. Onglet `2. Caméra` — Webcam & Détourage (Fond vert ou Sans fond vert)
 1. Choisis ta webcam / carte d'acquisition et clique sur **`Démarrer Webcam`**.
+   - **Pas encore de webcam ni de fond vert ?** Utilise directement les sources intégrées **`[TEST] Simulateur Joueur + Fond Vert`**, **`[TEST] Simulateur Salon (Test IA)`**, ou le bouton **`Vidéo / Image...`** pour lire n'importe quelle vidéo `.mp4`/`.png` en boucle ! *(Tu peux aussi utiliser ton téléphone comme webcam via DroidCam / Camo / Iriun.)*
 2. Choisis ton mode de détourage :
    - **Fond vert / bleu (Chroma Key GPU)** : clique sur **`Pipette couleur`**, puis clique directement sur ton fond vert dans l'aperçu. Ajuste ensuite **Tolérance**, **Lissage des bords** et **Anti-reflets verts (Despill)**.
    - **Sans fond vert (IA DirectML / Fond vide)** :

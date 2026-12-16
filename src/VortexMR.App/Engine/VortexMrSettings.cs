@@ -6,6 +6,13 @@ using VortexMR.Shared;
 
 namespace VortexMR.App.Engine
 {
+    public enum GameCaptureSourceMode
+    {
+        AutoBridge = 0,       // Zero-copy D3D11 Shared Texture (BSIPA / BepInEx / MelonLoader)
+        WindowQuadrant4 = 1,  // Native SteamVR 4-Quadrant externalcamera.cfg (zero mod!)
+        WindowOverlay2D = 2   // Universal 2D VR game window capture (Unreal, Source 2 / HL:Alyx, etc.)
+    }
+
     public enum KeyingMode
     {
         ChromaKey = 0,
@@ -74,6 +81,7 @@ namespace VortexMR.App.Engine
         public string SpoutSenderName { get; set; } = "VortexMR";
         public bool EnableVirtualCamera { get; set; } = false;
         public bool EnableBridgeCapture { get; set; } = true;
+        public GameCaptureSourceMode GameCaptureMode { get; set; } = GameCaptureSourceMode.AutoBridge;
 
         // Custom Beat Saber paths added by user
         public List<string> ExtraBeatSaberPaths { get; set; } = new List<string>();

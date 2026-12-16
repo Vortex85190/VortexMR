@@ -32,13 +32,14 @@ namespace VortexMR.Bridge
         private float _mainCamSearchTimer;
         private long _frameIndex;
         private int _pid;
+        public static Action<string> OnLogError;
         private string _gameVersion = "Unknown";
 
         private void Awake()
         {
             DontDestroyOnLoad(gameObject);
             _pid = Process.GetCurrentProcess().Id;
-            _gameVersion = DetectBeatSaberVersion();
+            _gameVersion = DetectGameNameAndVersion();
             _xrTracker = new UniversalXrTracker();
             _bgExporter = new D3D11SharedTextureExporter();
             _fgExporter = new D3D11SharedTextureExporter();
@@ -49,7 +50,7 @@ namespace VortexMR.Bridge
             }
             catch (Exception ex)
             {
-                Plugin.Log?.Error($"VortexMR IPC init error: {ex.Message}");
+                OnLogError?.Invoke($"VortexMR IPC init error: {ex.Message}");
             }
 
             CreateMrCameras();
@@ -234,7 +235,7 @@ namespace VortexMR.Bridge
             return fallback;
         }
 
-        private static string DetectBeatSaberVersion()
+        private static string DetectGameNameAndVersion()
         {
             try
             {
@@ -243,11 +244,16 @@ namespace VortexMR.Bridge
                 if (File.Exists(verPath))
                 {
                     string txt = File.ReadAllText(verPath).Trim();
-                    if (!string.IsNullOrEmpty(txt)) return txt;
+                    if (!string.IsNullOrEmpty(txt)) return "Beat Saber " + txt;
                 }
             }
             catch { }
-            return Application.version ?? "BeatSaber";
+
+            string prod = Application.productName;
+            string ver = Application.version;
+            if (!string.IsNullOrEmpty(prod) && !string.IsNullOrEmpty(ver))
+                return $"{prod} {ver}";
+            return !string.IsNullOrEmpty(prod) ? prod : (ver ?? "Unity VR");
         }
 
         private void OnDestroy()

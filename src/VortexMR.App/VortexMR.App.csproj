@@ -28,11 +28,15 @@
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.20.1" />
   </ItemGroup>
 
-  <!-- Copy compiled VortexMR.Bridge.dll next to VortexMR.exe so 1-click Beat Saber install always works -->
+  <!-- Copy ALL 3 universal Bridges (BSIPA + BepInEx + MelonLoader) next to VortexMR.exe -->
   <Target Name="CopyBridgeToOutput" AfterTargets="Build">
     <PropertyGroup>
-      <BridgeDllPath>$(MSBuildProjectDirectory)\..\VortexMR.Bridge\bin\Release\net472\VortexMR.Bridge.dll</BridgeDllPath>
+      <BridgeBsipaPath>$(MSBuildProjectDirectory)\..\VortexMR.Bridge\bin\Release\net472\VortexMR.Bridge.dll</BridgeBsipaPath>
+      <BridgeBepPath>$(MSBuildProjectDirectory)\..\VortexMR.Bridge.BepInEx\bin\Release\net472\VortexMR.Bridge.BepInEx.dll</BridgeBepPath>
+      <BridgeMelonPath>$(MSBuildProjectDirectory)\..\VortexMR.Bridge.MelonLoader\bin\Release\net472\VortexMR.Bridge.MelonLoader.dll</BridgeMelonPath>
     </PropertyGroup>
-    <Copy SourceFiles="$(BridgeDllPath)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition="Exists('$(BridgeDllPath)')" />
+    <Copy SourceFiles="$(BridgeBsipaPath)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition="Exists('$(BridgeBsipaPath)')" />
+    <Copy SourceFiles="$(BridgeBepPath)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition="Exists('$(BridgeBepPath)')" />
+    <Copy SourceFiles="$(BridgeMelonPath)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition="Exists('$(BridgeMelonPath)')" />
   </Target>
 </Project>

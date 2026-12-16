@@ -27,6 +27,7 @@ namespace VortexMR.App.Engine
             public Vector4 CropParams;           // x = left, y = right, z = top, w = bottom
             public Vector4 AiAndFgParams;        // x = aiThreshold, y = aiSoftness, z = fgLumaCutoff, w = viewMode (0..4)
             public Vector4 Flags;                // x = hasGameBg, y = hasGameFg, z = hasWebcam, w = hasAiMatte
+            public Vector4 GameModeParams;       // x = gameSourceMode (0=Bridge, 1=Quad4, 2=Window2D), y = hasWinTex
         }
 
         public const string CompositorHlsl = @"
@@ -34,6 +35,7 @@ Texture2D<float4> texBg     : register(t0);
 Texture2D<float4> texFg     : register(t1);
 Texture2D<float4> texCam    : register(t2);
 Texture2D<float>  texMatte  : register(t3);
+Texture2D<float4> texWin    : register(t4);
 SamplerState      sampLin   : register(s0);
 
 cbuffer Params : register(b0)
@@ -43,6 +45,7 @@ cbuffer Params : register(b0)
     float4 CropParams;
     float4 AiAndFgParams;
     float4 Flags;
+    float4 GameModeParams;
 };
 
 struct VSOut
@@ -73,9 +76,23 @@ float4 PSMain(VSOut inp) : SV_Target
     // Unity D3D11 RenderTextures are vertically flipped relative to D3D11 top-left UV
     float2 unityUv = float2(uv.x, 1.0 - uv.y);
 
-    // 1. Beat Saber Background (or dark stylized grid when Beat Saber is disconnected)
+    // 1. Game Background (Bridge GPU, OR SteamVR 4-Quadrant Bottom-Left, OR Full 2D Window!)
     float3 bgCol = float3(0.05, 0.06, 0.10);
-    if (Flags.x > 0.5)
+    int gameMode = (int)(GameModeParams.x + 0.5);
+    bool hasWin = GameModeParams.y > 0.5;
+
+    if (gameMode == 1 && hasWin)
+    {
+        // SteamVR 4-Quadrant externalcamera.cfg: Bottom-Left quadrant = Background
+        float2 bgQuadUv = float2(uv.x * 0.5, 0.5 + uv.y * 0.5);
+        bgCol = texWin.Sample(sampLin, bgQuadUv).rgb;
+    }
+    else if (gameMode == 2 && hasWin)
+    {
+        // Universal 2D VR Game Window Overlay (Half-Life: Alyx, Ragnarock, Pavlov, Kayak VR, etc.)
+        bgCol = texWin.Sample(sampLin, uv).rgb;
+    }
+    else if (Flags.x > 0.5)
     {
         bgCol = texBg.Sample(sampLin, unityUv).rgb;
     }
@@ -154,10 +171,18 @@ float4 PSMain(VSOut inp) : SV_Target
         }
     }
 
-    // 3. Beat Saber Foreground (blocks, sabers, walls in front of player!)
+    // 3. Game Foreground (Bridge GPU OR SteamVR 4-Quadrant Top-Left RGB + Top-Right Alpha Mask!)
     float4 fgSample = float4(0.0, 0.0, 0.0, 0.0);
     float fgAlpha = 0.0;
-    if (Flags.y > 0.5)
+    if (gameMode == 1 && hasWin)
+    {
+        float2 fgQuadUv = float2(uv.x * 0.5, uv.y * 0.5);
+        float2 fgMaskUv = float2(0.5 + uv.x * 0.5, uv.y * 0.5);
+        fgSample = texWin.Sample(sampLin, fgQuadUv);
+        float3 maskRgb = texWin.Sample(sampLin, fgMaskUv).rgb;
+        fgAlpha = saturate(max(maskRgb.r, max(maskRgb.g, maskRgb.b)));
+    }
+    else if (gameMode == 0 && Flags.y > 0.5)
     {
         fgSample = texFg.Sample(sampLin, unityUv);
         float maxRgb = max(fgSample.r, max(fgSample.g, fgSample.b));
@@ -211,6 +236,10 @@ float4 PSMain(VSOut inp) : SV_Target
         private ID3D11Texture2D _matteTex;
         private ID3D11ShaderResourceView _matteSrv;
         private int _matteW, _matteH;
+
+        private ID3D11Texture2D _winTex;
+        private ID3D11ShaderResourceView _winSrv;
+        private int _winW, _winH;
 
         public IntPtr OutputSharedHandle => _outputSharedHandle;
         public int OutputWidth => _outWidth;
@@ -462,6 +491,56 @@ float4 PSMain(VSOut inp) : SV_Target
             }
         }
 
+        public void UploadGameWindowBgra(byte[] bgra, int width, int height)
+        {
+            if (bgra == null || width <= 0 || height <= 0) return;
+
+            if (_winTex == null || _winW != width || _winH != height)
+            {
+                _winSrv?.Dispose(); _winSrv = null;
+                _winTex?.Dispose(); _winTex = null;
+
+                var desc = new Texture2DDescription
+                {
+                    Width = (uint)width,
+                    Height = (uint)height,
+                    MipLevels = 1,
+                    ArraySize = 1,
+                    Format = Format.B8G8R8A8_UNorm,
+                    SampleDescription = new SampleDescription(1, 0),
+                    Usage = ResourceUsage.Dynamic,
+                    BindFlags = BindFlags.ShaderResource,
+                    CPUAccessFlags = CpuAccessFlags.Write
+                };
+                _winTex = _device.CreateTexture2D(desc);
+                _winSrv = _device.CreateShaderResourceView(_winTex);
+                _winW = width;
+                _winH = height;
+            }
+
+            var mapped = _context.Map(_winTex, 0, MapMode.WriteDiscard);
+            try
+            {
+                int srcStride = width * 4;
+                int dstStride = (int)mapped.RowPitch;
+                if (srcStride == dstStride)
+                {
+                    Marshal.Copy(bgra, 0, mapped.DataPointer, srcStride * height);
+                }
+                else
+                {
+                    for (int y = 0; y < height; y++)
+                    {
+                        Marshal.Copy(bgra, y * srcStride, mapped.DataPointer + y * dstStride, srcStride);
+                    }
+                }
+            }
+            finally
+            {
+                _context.Unmap(_winTex, 0);
+            }
+        }
+
         /// <summary>
         /// Renders the 3-layer Mixed Reality composite on the GPU into the shared output texture
         /// and copies the BGRA frame into outBgraBuffer for WPF Preview / Pop-Out Window / VirtualCam.
@@ -472,7 +551,8 @@ float4 PSMain(VSOut inp) : SV_Target
             bool hasGameConnected,
             bool hasWebcam,
             bool hasAiMatte,
-            ref byte[] outBgraBuffer)
+            ref byte[] outBgraBuffer,
+            bool hasGameWindow = false)
         {
             if (!IsInitialized || _outputRtv == null) return false;
 
@@ -486,7 +566,11 @@ float4 PSMain(VSOut inp) : SV_Target
                     (hasGameConnected && _bgSrv != null) ? 1f : 0f,
                     (hasGameConnected && _fgSrv != null) ? 1f : 0f,
                     (hasWebcam && _camSrv != null) ? 1f : 0f,
-                    (hasAiMatte && _matteSrv != null) ? 1f : 0f)
+                    (hasAiMatte && _matteSrv != null) ? 1f : 0f),
+                GameModeParams = new Vector4(
+                    (float)cfg.GameCaptureMode,
+                    (hasGameWindow && _winSrv != null) ? 1f : 0f,
+                    0f, 0f)
             };
 
             var cbMap = _context.Map(_cbParams, 0, MapMode.WriteDiscard);
@@ -501,10 +585,10 @@ float4 PSMain(VSOut inp) : SV_Target
             _context.PSSetShader(_ps);
             _context.PSSetConstantBuffer(0, _cbParams);
             _context.PSSetSampler(0, _sampler);
-            _context.PSSetShaderResources(0, new[] { _bgSrv, _fgSrv, _camSrv, _matteSrv });
+            _context.PSSetShaderResources(0, new[] { _bgSrv, _fgSrv, _camSrv, _matteSrv, _winSrv });
 
             _context.Draw(3, 0);
-            _context.PSSetShaderResources(0, new ID3D11ShaderResourceView[] { null, null, null, null });
+            _context.PSSetShaderResources(0, new ID3D11ShaderResourceView[] { null, null, null, null, null });
             _context.Flush();
 
             // Copy to CPU staging buffer for WPF Preview, Pop-Out OBS Window & Virtual Camera
@@ -544,6 +628,7 @@ float4 PSMain(VSOut inp) : SV_Target
             _fgSrv?.Dispose(); _fgTex?.Dispose();
             _camSrv?.Dispose(); _camTex?.Dispose();
             _matteSrv?.Dispose(); _matteTex?.Dispose();
+            _winSrv?.Dispose(); _winTex?.Dispose();
             _outputRtv?.Dispose(); _outputTex?.Dispose();
             _stagingTex?.Dispose();
             _cbParams?.Dispose();

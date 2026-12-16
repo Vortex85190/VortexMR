@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>VortexMR.Bridge.MelonLoader</AssemblyName>
+    <RootNamespace>VortexMR.Bridge</RootNamespace>
+    <BeatSaberDir Condition="'$(BeatSaberDir)' == ''">D:\steam\steamapps\common\Beat Saber</BeatSaberDir>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\VortexMR.Shared\VortexMrIpc.cs" Link="Shared\VortexMrIpc.cs" />
+    <Compile Include="..\VortexMR.Bridge\D3D11SharedTextureExporter.cs" Link="Core\D3D11SharedTextureExporter.cs" />
+    <Compile Include="..\VortexMR.Bridge\UniversalXrTracker.cs" Link="Core\UniversalXrTracker.cs" />
+    <Compile Include="..\VortexMR.Bridge\VortexMrBridgeBehaviour.cs" Link="Core\VortexMrBridgeBehaviour.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Stubs\MelonLoader.Stub\MelonLoader.Stub.csproj" Private="false" />
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -44,6 +44,7 @@ namespace VortexMR.Tests
             TestIpcRoundTrip();
             TestCameraCalibrationSolver();
             TestBeatSaberAutoDiscovery();
+            TestUniversalVrGameDiscoveryAndExternalCam();
             TestHlslShaderAndD3D11Compositor();
             TestSyntheticTestCameras();
             TestD3D11ZeroCopySharedTextureInterop();
@@ -137,6 +138,21 @@ namespace VortexMR.Tests
             }
         }
 
+        private static void TestUniversalVrGameDiscoveryAndExternalCam()
+        {
+            var vrGames = VrGameLocator.DiscoverAllVrGames();
+            Assert("VrGameLocator discovers installed PCVR games across Steam/BSManager/Oculus",
+                vrGames.Count >= 1, $"found={vrGames.Count}");
+            foreach (var g in vrGames)
+            {
+                Console.WriteLine($"    VR Game: {g.DisplayLabel}");
+            }
+
+            string cfgText = VrGameLocator.BuildExternalCameraConfigText(new Vec3(1.25f, 1.60f, -2.40f), 8.5f, -15f, 0f, 54f);
+            Assert("externalcamera.cfg generator emits valid SteamVR 4-Quadrant fields",
+                cfgText.Contains("x=1.2500") && cfgText.Contains("y=1.6000") && cfgText.Contains("fov=54.00") && cfgText.Contains("m=0"));
+        }
+
         private static void TestHlslShaderAndD3D11Compositor()
         {
             bool hlslOk = Direct3DCompositor.VerifyHlslCompiles(out string err);
@@ -152,6 +168,13 @@ namespace VortexMR.Tests
             bool rendered = comp.RenderComposite(cfg, PreviewViewMode.Composite, false, false, false, ref buf);
             Assert("Direct3D11 Compositor renders valid BGRA frame buffer",
                 rendered && buf != null && buf.Length == 640 * 360 * 4);
+
+            // Also test SteamVR 4-Quadrant GPU split mode
+            byte[] fakeQuad = new byte[320 * 180 * 4];
+            comp.UploadGameWindowBgra(fakeQuad, 320, 180);
+            cfg.GameCaptureMode = GameCaptureSourceMode.WindowQuadrant4;
+            bool quadRendered = comp.RenderComposite(cfg, PreviewViewMode.Composite, false, false, false, ref buf, hasGameWindow: true);
+            Assert("Direct3D11 4-Quadrant SteamVR HLSL splitter renders cleanly", quadRendered);
         }
 
         private static void TestSyntheticTestCameras()

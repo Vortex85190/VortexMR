@@ -27,11 +27,13 @@ namespace VortexMR.App
         private readonly AiBackgroundRemover _aiRemover;
         private readonly Spout2Sender _spout;
         private readonly UnityCaptureSender _virtualCam;
+        private readonly GameWindowCaptureService _gameWindowCapture;
         private readonly DispatcherTimer _renderTimer;
 
         private WriteableBitmap _previewBitmap;
         private OutputWindow _outputWindow;
         private byte[] _compositeBgra;
+        private byte[] _gameWinBgra;
         private byte[] _aiMatteR8;
         private int _aiMatteW, _aiMatteH;
         private long _lastProcessedWebcamFrame = -1;
@@ -61,6 +63,7 @@ namespace VortexMR.App
             _aiRemover = new AiBackgroundRemover();
             _spout = new Spout2Sender();
             _virtualCam = new UnityCaptureSender();
+            _gameWindowCapture = new GameWindowCaptureService();
 
             if (!_compositor.Initialize(_settings.OutputWidth, _settings.OutputHeight))
             {
@@ -71,6 +74,7 @@ namespace VortexMR.App
 
             ApplySettingsToUi();
             RefreshBeatSaberList();
+            RefreshGameWindowList();
             RefreshWebcamList();
             UpdateVirtualCamStatus();
 
@@ -87,6 +91,8 @@ namespace VortexMR.App
         private void ApplySettingsToUi()
         {
             ChkEnableBridgeCapture.IsChecked = _settings.EnableBridgeCapture;
+            GameCaptureModeCombo.SelectedIndex = (int)_settings.GameCaptureMode;
+            GameWindowPanel.Visibility = _settings.GameCaptureMode != GameCaptureSourceMode.AutoBridge ? Visibility.Visible : Visibility.Collapsed;
             SliderFgLuma.Value = _settings.FgLumaCutoff;
 
             // Resolution
@@ -188,17 +194,37 @@ namespace VortexMR.App
                 verticalFov: _settings.ActiveCamera.VerticalFovDeg,
                 depthOffset: _settings.ActiveCamera.DepthOffset);
 
-            // 2. Read Beat Saber Bridge -> App state
+            // 2. Read Bridge -> App state OR capture VR game window (4-Quadrant SteamVR / 2D Overlay)
             _ipc.Read(out _lastGameState);
             _gameConnected = _lastGameState.Magic == VortexMrIpcState.MagicValue
                           && _lastGameState.GameHeartbeatTicks > 0
                           && (nowTicks - _lastGameState.GameHeartbeatTicks) < GameTimeoutTicks;
 
-            if (_gameConnected)
+            bool hasGameWindow = false;
+            if (_settings.GameCaptureMode != GameCaptureSourceMode.AutoBridge)
+            {
+                if (GameWindowCombo.SelectedItem is CapturableWindowInfo winInfo &&
+                    _gameWindowCapture.TryCaptureWindowBgra(winInfo.Hwnd, ref _gameWinBgra, out int gw, out int gh))
+                {
+                    _compositor.UploadGameWindowBgra(_gameWinBgra, gw, gh);
+                    hasGameWindow = true;
+                    string modeLbl = _settings.GameCaptureMode == GameCaptureSourceMode.WindowQuadrant4 ? "4-Quadrants" : "Fenêtre 2D";
+                    GameStatusText.Text = $"Capture ({modeLbl}) : {winInfo.ProcessName}";
+                    GameStatusPill.Background = new SolidColorBrush(Color.FromRgb(20, 83, 45));
+                    TelemetryText.Text = $"Fenêtre capturée : {winInfo.Title} ({gw}x{gh})";
+                }
+                else
+                {
+                    GameStatusText.Text = "Sélectionne la fenêtre du jeu VR...";
+                    GameStatusPill.Background = new SolidColorBrush(Color.FromRgb(39, 39, 42));
+                    TelemetryText.Text = "Onglet 1 → Choisis la fenêtre ouverte de ton jeu VR (ou clique Actualiser les fenêtres).";
+                }
+            }
+            else if (_gameConnected)
             {
                 _compositor.UpdateGameSharedHandles(_lastGameState.BgSharedHandle, _lastGameState.FgSharedHandle);
                 string ver = VortexMrIpcChannel.DecodeGameVersion(in _lastGameState);
-                GameStatusText.Text = $"Connecté : Beat Saber {ver}";
+                GameStatusText.Text = $"Connecté : {ver}";
                 GameStatusPill.Background = new SolidColorBrush(Color.FromRgb(20, 83, 45));
                 TelemetryText.Text =
                     $"HMD ({_lastGameState.HmdPosition.X:F2}, {_lastGameState.HmdPosition.Y:F2}, {_lastGameState.HmdPosition.Z:F2})  |  " +
@@ -209,9 +235,9 @@ namespace VortexMR.App
             else
             {
                 _compositor.UpdateGameSharedHandles(0, 0);
-                GameStatusText.Text = "En attente de Beat Saber...";
+                GameStatusText.Text = "En attente d'un jeu VR...";
                 GameStatusPill.Background = new SolidColorBrush(Color.FromRgb(39, 39, 42));
-                TelemetryText.Text = "Lance Beat Saber (avec le Bridge installé) pour recevoir le flux Background + Foreground.";
+                TelemetryText.Text = "Lance un jeu VR avec Bridge installé, ou passe en mode Fenêtre 4-Quadrants / 2D dans l'onglet 1.";
             }
 
             // 3. Fetch latest latency-synced webcam frame & run optional AI/Diff matte
@@ -253,7 +279,7 @@ namespace VortexMR.App
 
             // 4. GPU Composite + Spout2 + WPF WriteableBitmap + Pop-Out Window + VirtualCam
             _compositor.EnsureOutputTarget(_settings.OutputWidth, _settings.OutputHeight);
-            if (_compositor.RenderComposite(_settings, _viewMode, _gameConnected, hasWebcam, hasAiMatte, ref _compositeBgra))
+            if (_compositor.RenderComposite(_settings, _viewMode, _gameConnected, hasWebcam, hasAiMatte, ref _compositeBgra, hasGameWindow))
             {
                 int w = _compositor.OutputWidth;
                 int h = _compositor.OutputHeight;
@@ -303,13 +329,32 @@ namespace VortexMR.App
             }
         }
 
-        // --- TAB 1 : BEAT SABER ---
+        // --- TAB 1 : JEUX VR UNIVERSEL ---
         private void RefreshBeatSaberList()
         {
-            var installs = BeatSaberLocator.DiscoverInstallations(_settings.ExtraBeatSaberPaths);
+            var installs = VrGameLocator.DiscoverAllVrGames(_settings.ExtraBeatSaberPaths);
             BsInstallList.ItemsSource = installs;
             if (installs.Count > 0 && BsInstallList.SelectedIndex < 0)
                 BsInstallList.SelectedIndex = 0;
+        }
+
+        private void RefreshGameWindowList()
+        {
+            var wins = GameWindowCaptureService.EnumerateGameWindows();
+            GameWindowCombo.ItemsSource = wins;
+            if (wins.Count > 0 && GameWindowCombo.SelectedIndex < 0)
+                GameWindowCombo.SelectedIndex = 0;
+        }
+
+        private void RefreshGameWindows_Click(object sender, RoutedEventArgs e) => RefreshGameWindowList();
+
+        private void GameCaptureModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoadingUi) return;
+            _settings.GameCaptureMode = (GameCaptureSourceMode)Math.Clamp(GameCaptureModeCombo.SelectedIndex, 0, 2);
+            GameWindowPanel.Visibility = _settings.GameCaptureMode != GameCaptureSourceMode.AutoBridge ? Visibility.Visible : Visibility.Collapsed;
+            if (_settings.GameCaptureMode != GameCaptureSourceMode.AutoBridge) RefreshGameWindowList();
+            _settings.Save();
         }
 
         private void RefreshBsInstalls_Click(object sender, RoutedEventArgs e) => RefreshBeatSaberList();
@@ -318,8 +363,8 @@ namespace VortexMR.App
         {
             var dlg = new OpenFileDialog
             {
-                Title = "Sélectionne Beat Saber.exe dans ton dossier Beat Saber",
-                Filter = "Beat Saber|Beat Saber.exe"
+                Title = "Sélectionne le fichier .exe de n'importe quel jeu VR",
+                Filter = "Jeu VR (*.exe)|*.exe"
             };
             if (dlg.ShowDialog() == true)
             {
@@ -335,23 +380,31 @@ namespace VortexMR.App
 
         private void InstallBridge_Click(object sender, RoutedEventArgs e)
         {
-            if (BsInstallList.SelectedItem is not BeatSaberInstallInfo info)
+            if (BsInstallList.SelectedItem is not VrGameInstallInfo info)
             {
-                BridgeInstallFeedback.Text = "Sélectionne d'abord une installation Beat Saber dans la liste.";
+                BridgeInstallFeedback.Text = "Sélectionne d'abord un jeu VR dans la liste.";
                 return;
             }
 
-            string bridgeSrc = System.IO.Path.Combine(AppContext.BaseDirectory, BeatSaberLocator.BridgeFileName);
-            var (ok, msg) = BeatSaberLocator.InstallBridge(info.FolderPath, bridgeSrc);
+            var cam = _settings.ActiveCamera;
+            var (ok, msg) = VrGameLocator.InstallMrForGame(
+                info, AppContext.BaseDirectory,
+                _settings.GetCameraPos(), cam.PitchDeg, cam.YawDeg, cam.RollDeg, cam.VerticalFovDeg);
             BridgeInstallFeedback.Foreground = (Brush)FindResource(ok ? "AccentGreen" : "AccentPink");
             BridgeInstallFeedback.Text = msg;
+
+            if (ok && info.IntegrationKind == VrGameIntegrationKind.SteamVrExternalCam)
+                GameCaptureModeCombo.SelectedIndex = (int)GameCaptureSourceMode.WindowQuadrant4;
+            else if (ok && info.IntegrationKind == VrGameIntegrationKind.WindowOverlayOnly)
+                GameCaptureModeCombo.SelectedIndex = (int)GameCaptureSourceMode.WindowOverlay2D;
+
             RefreshBeatSaberList();
         }
 
         private void UninstallBridge_Click(object sender, RoutedEventArgs e)
         {
-            if (BsInstallList.SelectedItem is not BeatSaberInstallInfo info) return;
-            var (ok, msg) = BeatSaberLocator.UninstallBridge(info.FolderPath);
+            if (BsInstallList.SelectedItem is not VrGameInstallInfo info) return;
+            var (ok, msg) = VrGameLocator.UninstallMrForGame(info);
             BridgeInstallFeedback.Foreground = (Brush)FindResource(ok ? "AccentCyan" : "AccentPink");
             BridgeInstallFeedback.Text = msg;
             RefreshBeatSaberList();
@@ -808,6 +861,7 @@ namespace VortexMR.App
             _aiRemover?.Dispose();
             _spout?.Dispose();
             _virtualCam?.Dispose();
+            _gameWindowCapture?.Dispose();
             _compositor?.Dispose();
             _ipc?.Dispose();
         }

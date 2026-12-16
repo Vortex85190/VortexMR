@@ -14,7 +14,8 @@ namespace VortexMR.Bridge
         public void Init(IPALogger logger)
         {
             Log = logger;
-            Log?.Info("VortexMR Bridge initialisé (compatibilité universelle Beat Saber Unity 2018 -> Unity 6).");
+            VortexMrBridgeBehaviour.OnLogError = msg => Log?.Error(msg);
+            Log?.Info("VortexMR Bridge initialisé (compatibilité universelle Unity 2018 -> Unity 6).");
         }
 
         [OnStart]

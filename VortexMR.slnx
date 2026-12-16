@@ -1,2 +1,10 @@
 <Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VortexMR.Bridge.BepInEx/VortexMR.Bridge.BepInEx.csproj" />
+    <Project Path="src/VortexMR.Bridge.MelonLoader/VortexMR.Bridge.MelonLoader.csproj" />
+  </Folder>
+  <Folder Name="/src/Stubs/">
+    <Project Path="src/Stubs/BepInEx.Stub/BepInEx.Stub.csproj" />
+    <Project Path="src/Stubs/MelonLoader.Stub/MelonLoader.Stub.csproj" />
+  </Folder>
 </Solution>
