@@ -17,7 +17,8 @@ namespace VortexMR.App.Engine
     {
         ChromaKey = 0,
         AiBackgroundRemoval = 1,
-        NonePassthrough = 2
+        NonePassthrough = 2,
+        EmptyRoomSubtraction = 3
     }
 
     public enum PreviewViewMode

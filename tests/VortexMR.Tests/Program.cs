@@ -222,6 +222,13 @@ namespace VortexMR.Tests
                 Console.WriteLine("  SKIP: selfie_segmentation.onnx not downloaded yet");
                 return;
             }
+            using (var s = new Microsoft.ML.OnnxRuntime.InferenceSession(AiBackgroundRemover.DefaultModelPath))
+            {
+                foreach (var kv in s.InputMetadata)
+                    Console.WriteLine($"    ONNX Input '{kv.Key}': type={kv.Value.ElementType} dims=[{string.Join(",", kv.Value.Dimensions)}]");
+                foreach (var kv in s.OutputMetadata)
+                    Console.WriteLine($"    ONNX Output '{kv.Key}': type={kv.Value.ElementType} dims=[{string.Join(",", kv.Value.Dimensions)}]");
+            }
             using var ai = new AiBackgroundRemover();
             bool loaded = ai.TryLoadExistingModel();
             Console.WriteLine($"    AI Status: {ai.StatusText}");
@@ -229,6 +236,15 @@ namespace VortexMR.Tests
             byte[] room = WebcamCaptureService.RenderSyntheticFrame(false, true, 640, 360, 0.2);
             byte[] matte = null;
             bool ran = ai.TryRunSegmentation(room, 640, 360, ref matte, out int mw, out int mh);
+            if (ran && matte != null)
+            {
+                int minV = 255, maxV = 0;
+                long sum = 0;
+                for (int i = 0; i < matte.Length; i++) { if (matte[i] < minV) minV = matte[i]; if (matte[i] > maxV) maxV = matte[i]; sum += matte[i]; }
+                int center = matte[(mh / 2) * mw + (mw / 2)];
+                int corner = matte[4 * mw + 4];
+                Console.WriteLine($"    Matte stats: min={minV} max={maxV} mean={sum / matte.Length} center(player)={center} corner(bg)={corner}");
+            }
             Assert("AiBackgroundRemover runs real-time inference and outputs valid R8 matte",
                 ran && matte != null && matte.Length == mw * mh && mw >= 128 && mh >= 128,
                 $"ran={ran} {mw}x{mh}");

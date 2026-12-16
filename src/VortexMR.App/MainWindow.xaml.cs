@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -46,6 +47,16 @@ namespace VortexMR.App
         // Interactive modes
         private bool _eyedropperActive;
         private bool _calibrationActive;
+        private bool _calibCountdownRunning;
+        private bool _calibWaitingForClick;
+        private int _calibCountdownToken;
+        private string _calibCountdownBanner;
+        private byte[] _frozenCalibFrameBgra;
+        private int _frozenCalibW, _frozenCalibH;
+        private bool _frozenFrameUploaded;
+        private Vec3 _frozenControllerPos;
+        private bool _emptyBgCountdownRunning;
+        private string _emptyBgCountdownBanner;
         private readonly List<CalibrationSample> _calibSamples = new List<CalibrationSample>();
 
         // FPS counter
@@ -178,7 +189,17 @@ namespace VortexMR.App
         private void UpdateKeyingPanels()
         {
             ChromaPanel.Visibility = _settings.KeyingMode == KeyingMode.ChromaKey ? Visibility.Visible : Visibility.Collapsed;
-            AiPanel.Visibility = _settings.KeyingMode == KeyingMode.AiBackgroundRemoval ? Visibility.Visible : Visibility.Collapsed;
+            bool isNoGreen = _settings.KeyingMode == KeyingMode.AiBackgroundRemoval || _settings.KeyingMode == KeyingMode.EmptyRoomSubtraction;
+            AiPanel.Visibility = isNoGreen ? Visibility.Visible : Visibility.Collapsed;
+            AiModelControls.Visibility = _settings.KeyingMode == KeyingMode.AiBackgroundRemoval ? Visibility.Visible : Visibility.Collapsed;
+            EmptyRoomControls.Visibility = _settings.KeyingMode == KeyingMode.EmptyRoomSubtraction ? Visibility.Visible : Visibility.Collapsed;
+
+            if (_settings.KeyingMode == KeyingMode.EmptyRoomSubtraction && !_emptyBgCountdownRunning)
+            {
+                EmptyRoomStatusText.Text = _webcam.HasBackgroundSnapshot
+                    ? "Pièce vide mémorisée ! Ajuste le seuil ci-dessous si besoin (ou recapture si tu as bougé la caméra)."
+                    : "1) Pose ta caméra fixe.  2) Clique ci-dessous et sors du champ 3 secondes → VortexMR mémorise ta pièce vide et te découpe en entier (même avec casque VR) !";
+            }
         }
 
         private void RenderTick(object sender, EventArgs e)
@@ -242,13 +263,45 @@ namespace VortexMR.App
                 TelemetryText.Text = "Lance un jeu VR avec Bridge installé, ou passe en mode Fenêtre 4-Quadrants / 2D dans l'onglet 1.";
             }
 
-            // 3. Fetch latest latency-synced webcam frame & run optional AI/Diff matte
-            bool hasWebcam = _webcam.TryGetFrame(out byte[] camBgra, out int camW, out int camH);
+            // 3. Fetch latest latency-synced webcam frame (or frozen calibration photo) & run optional AI/Diff matte
+            bool hasLiveWebcam = _webcam.TryGetFrame(out byte[] camBgra, out int camW, out int camH);
+            bool hasWebcam = hasLiveWebcam;
             bool hasAiMatte = false;
             WebcamShortText.Text = $"Source : {_webcam.StatusMessage}";
             ActiveSourceInfoText.Text = _webcam.IsRunning ? $"En cours : {_webcam.StatusMessage}" : "Aucune source active — clique « Démarrer la source »";
 
-            if (hasWebcam)
+            // Keep Start/Stop button always in sync with real capture state (e.g. if camera failed/stopped on its own)
+            string expectedCamBtn = _webcam.IsRunning ? "Arrêter la source" : "Démarrer la source";
+            if (!Equals(BtnToggleWebcam.Content, expectedCamBtn))
+                BtnToggleWebcam.Content = expectedCamBtn;
+
+            // Update live Calibration prerequisites box (Tab 3)
+            bool useRightHand = CalibHandCombo.SelectedIndex != 0;
+            bool ctrlReady = _gameConnected && (useRightHand ? _lastGameState.RightControllerValid != 0 : _lastGameState.LeftControllerValid != 0);
+            string handLabel = useRightHand ? "Manette Droite" : "Manette Gauche";
+            string gamePrereq = ctrlReady
+                ? $"[OK] Jeu VR connecté + {handLabel} suivie"
+                : (_gameConnected
+                    ? $"[✗] Jeu connecté, mais {handLabel} non détectée (bouge ta manette !)"
+                    : "[✗] Lance Beat Saber (avec Bridge installé dans l'onglet 1)");
+            string camPrereq = hasLiveWebcam
+                ? "[OK] Caméra active"
+                : "[✗] Démarre ta caméra dans l'onglet 2";
+            CalibPrereqText.Text = gamePrereq + "\n" + camPrereq;
+            CalibPrereqText.Foreground = (ctrlReady && hasLiveWebcam)
+                ? (Brush)FindResource("AccentGreen")
+                : new SolidColorBrush(Color.FromRgb(253, 224, 71));
+
+            if (_calibWaitingForClick && _frozenCalibFrameBgra != null)
+            {
+                hasWebcam = true;
+                if (!_frozenFrameUploaded)
+                {
+                    _compositor.UploadWebcamBgra(_frozenCalibFrameBgra, _frozenCalibW, _frozenCalibH);
+                    _frozenFrameUploaded = true;
+                }
+            }
+            else if (hasLiveWebcam)
             {
                 long curCamFrame = _webcam.FrameCounter;
                 if (curCamFrame != _lastProcessedWebcamFrame)
@@ -273,10 +326,23 @@ namespace VortexMR.App
                             hasAiMatte = true;
                         }
                     }
+                    else if (_settings.KeyingMode == KeyingMode.EmptyRoomSubtraction)
+                    {
+                        if (_webcam.HasBackgroundSnapshot &&
+                            _webcam.TryComputeBackgroundDiffMatte(camBgra, camW, camH, 1.0f - _settings.AiThreshold, ref _aiMatteR8))
+                        {
+                            _aiMatteW = camW;
+                            _aiMatteH = camH;
+                            _compositor.UploadAiMatteR8(_aiMatteR8, _aiMatteW, _aiMatteH);
+                            hasAiMatte = true;
+                        }
+                    }
                 }
                 else
                 {
-                    hasAiMatte = _settings.KeyingMode == KeyingMode.AiBackgroundRemoval && _aiMatteR8 != null;
+                    hasAiMatte = _aiMatteR8 != null && (
+                        (_settings.KeyingMode == KeyingMode.AiBackgroundRemoval && (_aiRemover.IsModelLoaded || _webcam.HasBackgroundSnapshot)) ||
+                        (_settings.KeyingMode == KeyingMode.EmptyRoomSubtraction && _webcam.HasBackgroundSnapshot));
                 }
             }
 
@@ -318,9 +384,8 @@ namespace VortexMR.App
                 }
             }
 
-            // 5. Update Calibration Overlay & FPS
-            if (_calibrationActive)
-                RedrawCalibrationOverlay();
+            // 5. Update Calibration & Live Controller Crosshair Overlay + FPS
+            RedrawCalibrationOverlay(ctrlReady, useRightHand);
 
             _fpsFrameCount++;
             if (_fpsWatch.ElapsedMilliseconds >= 500)
@@ -549,13 +614,26 @@ namespace VortexMR.App
         private void KeyingModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_isLoadingUi) return;
-            _settings.KeyingMode = (KeyingMode)Math.Clamp(KeyingModeCombo.SelectedIndex, 0, 2);
+            _settings.KeyingMode = (KeyingMode)Math.Clamp(KeyingModeCombo.SelectedIndex, 0, 3);
+            _lastProcessedWebcamFrame = -1;
             UpdateKeyingPanels();
             _settings.Save();
+
+            // Auto-switch from "Webcam brute" back to "Final MR" so the user immediately sees the cutout result!
+            if (_viewMode == PreviewViewMode.WebcamOnly && _settings.KeyingMode != KeyingMode.NonePassthrough && !_calibrationActive)
+            {
+                ViewModeCombo.SelectedIndex = (int)PreviewViewMode.Composite;
+            }
         }
 
         private void Eyedropper_Click(object sender, RoutedEventArgs e)
         {
+            _calibCountdownToken++;
+            _calibCountdownRunning = false;
+            _calibCountdownBanner = null;
+            _calibWaitingForClick = false;
+            _frozenCalibFrameBgra = null;
+            _frozenFrameUploaded = false;
             _calibrationActive = false;
             _eyedropperActive = !_eyedropperActive;
             UpdateInteractiveBanner();
@@ -584,42 +662,189 @@ namespace VortexMR.App
             }
         }
 
-        private void CaptureEmptyBg_Click(object sender, RoutedEventArgs e)
+        private async void CaptureEmptyBg_Click(object sender, RoutedEventArgs e)
         {
+            if (_emptyBgCountdownRunning) return;
+
             if (!_webcam.IsRunning)
             {
-                AiStatusText.Text = "Démarre d'abord la webcam (sors du champ 1 seconde) puis clique Capturer fond vide.";
+                EmptyRoomStatusText.Text = "Démarre d'abord ta caméra (bouton bleu « Démarrer la source » ci-dessus) avant de capturer la pièce vide.";
                 return;
             }
-            _webcam.CaptureEmptyBackgroundSnapshot();
-            AiStatusText.Text = "Fond vide capturé ! Reviens devant la caméra pour voir le détourage.";
+
+            // Instant capture for the built-in synthetic room simulator
+            if (_webcam.ActiveSourceIndex == WebcamDeviceInfo.TestRoomNoGreenIndex)
+            {
+                _webcam.CaptureEmptyBackgroundSnapshot();
+                _lastProcessedWebcamFrame = -1;
+                KeyingModeCombo.SelectedIndex = (int)KeyingMode.EmptyRoomSubtraction;
+                if (_viewMode == PreviewViewMode.WebcamOnly)
+                    ViewModeCombo.SelectedIndex = (int)PreviewViewMode.Composite;
+                EmptyRoomStatusText.Text = "Pièce vide mémorisée ! Tu es maintenant détouré sans fond vert.";
+                return;
+            }
+
+            _emptyBgCountdownRunning = true;
+            BtnCaptureEmptyBg.IsEnabled = false;
+            try
+            {
+                for (int sec = 3; sec >= 1; sec--)
+                {
+                    _emptyBgCountdownBanner = $"SORS DU CHAMP DE LA CAMÉRA : capture de la pièce vide dans {sec}s...";
+                    EmptyRoomStatusText.Text = _emptyBgCountdownBanner;
+                    UpdateInteractiveBanner();
+                    _ = Task.Run(() => { try { Console.Beep(660, 75); } catch { } });
+                    await Task.Delay(1000);
+                }
+
+                if (_webcam.IsRunning)
+                {
+                    _webcam.CaptureEmptyBackgroundSnapshot();
+                    _ = Task.Run(() => { try { Console.Beep(1150, 180); } catch { } });
+                    _lastProcessedWebcamFrame = -1;
+                    KeyingModeCombo.SelectedIndex = (int)KeyingMode.EmptyRoomSubtraction;
+                    if (_viewMode == PreviewViewMode.WebcamOnly)
+                        ViewModeCombo.SelectedIndex = (int)PreviewViewMode.Composite;
+                    EmptyRoomStatusText.Text = "Pièce vide mémorisée ! Reviens devant la caméra pour voir ton détourage complet (ajuste le curseur « Seuil de découpe » si besoin).";
+                }
+            }
+            finally
+            {
+                _emptyBgCountdownRunning = false;
+                _emptyBgCountdownBanner = null;
+                BtnCaptureEmptyBg.IsEnabled = true;
+                UpdateInteractiveBanner();
+            }
         }
 
-        // --- TAB 3 : CALIBRATION 3 POINTS ---
-        private void StartCalibration_Click(object sender, RoutedEventArgs e)
+        // --- TAB 3 : CALIBRATION 3 POINTS (1 PERSONNE — PHOTO GELÉE 4s) ---
+        private string GetNextCalibButtonText()
         {
+            int needed = ChkOptimizeFov.IsChecked == true ? 4 : 3;
+            int nextPt = Math.Min(_calibSamples.Count + 1, needed);
+            string delayTxt = ChkInstantCalib.IsChecked == true ? "instantané" : "4s";
+            return $"Capturer Point {nextPt}/{needed} ({delayTxt})";
+        }
+
+        private void CalibOptions_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_isLoadingUi) return;
+            if (!_calibCountdownRunning && !_calibWaitingForClick)
+                BtnStartCalib.Content = GetNextCalibButtonText();
+        }
+
+        private async void StartCalibration_Click(object sender, RoutedEventArgs e)
+        {
+            if (_calibCountdownRunning) return;
+
+            if (_calibWaitingForClick)
+            {
+                CalibStatusText.Text = "L'image est déjà gelée ! Va à la souris et clique sur le bout de ta manette dans la photo.";
+                return;
+            }
+
+            bool useRight = CalibHandCombo.SelectedIndex != 0;
+            bool ctrlValid = _gameConnected && (useRight ? _lastGameState.RightControllerValid != 0 : _lastGameState.LeftControllerValid != 0);
+            if (!ctrlValid)
+            {
+                CalibStatusText.Text = _gameConnected
+                    ? "Manette VR non suivie ! Allume/bouge ta manette ou change de main (Gauche/Droite) ci-dessus."
+                    : "Aucun jeu VR connecté ! Lance d'abord Beat Saber (avec Bridge installé dans l'onglet 1).";
+                return;
+            }
+
+            if (!_webcam.TryGetFrame(out _, out _, out _))
+            {
+                CalibStatusText.Text = "Ta caméra n'est pas démarrée ! Va dans l'onglet « 2. Caméra » et clique « Démarrer la source ».";
+                return;
+            }
+
+            int needed = ChkOptimizeFov.IsChecked == true ? 4 : 3;
+            if (_calibSamples.Count >= needed)
+                _calibSamples.Clear();
+
             _eyedropperActive = false;
-            _calibSamples.Clear();
             _calibrationActive = true;
             ViewModeCombo.SelectedIndex = (int)PreviewViewMode.WebcamOnly;
-            CalibStatusText.Text = "Point 1/3 : tiens la manette bien visible à GAUCHE devant la webcam et clique sur sa pointe.";
+            int ptNum = _calibSamples.Count + 1;
+
+            if (ChkInstantCalib.IsChecked != true)
+            {
+                _calibCountdownRunning = true;
+                int myToken = ++_calibCountdownToken;
+                BtnStartCalib.IsEnabled = false;
+                try
+                {
+                    string hint = ptNum switch
+                    {
+                        1 => "tiens ta manette à GAUCHE devant la webcam",
+                        2 => "tiens ta manette à DROITE devant la webcam",
+                        3 => "tiens ta manette PLUS HAUT ou PLUS PRÈS",
+                        _ => "tiens ta manette à une 4e position différente"
+                    };
+
+                    for (int sec = 4; sec >= 1; sec--)
+                    {
+                        if (myToken != _calibCountdownToken) return;
+                        _calibCountdownBanner = $"POINT {ptNum}/{needed} : {hint} — photo gelée dans {sec}s...";
+                        CalibStatusText.Text = _calibCountdownBanner;
+                        UpdateInteractiveBanner();
+                        _ = Task.Run(() => { try { Console.Beep(720, 75); } catch { } });
+                        await Task.Delay(1000);
+                    }
+
+                    if (myToken != _calibCountdownToken) return;
+                }
+                finally
+                {
+                    _calibCountdownRunning = false;
+                    _calibCountdownBanner = null;
+                    BtnStartCalib.IsEnabled = true;
+                }
+            }
+
+            // Capture exact frozen webcam frame + locked 3D VR controller position!
+            bool stillValid = _gameConnected && (useRight ? _lastGameState.RightControllerValid != 0 : _lastGameState.LeftControllerValid != 0);
+            if (!stillValid || !_webcam.TryGetFrame(out byte[] snapBgra, out int snapW, out int snapH))
+            {
+                CalibStatusText.Text = "Capture manquée : la manette ou la caméra a été perdue au moment du bip. Réessaie !";
+                UpdateInteractiveBanner();
+                return;
+            }
+
+            _ = Task.Run(() => { try { Console.Beep(1200, 180); } catch { } });
+            _frozenCalibFrameBgra = (byte[])snapBgra.Clone();
+            _frozenCalibW = snapW;
+            _frozenCalibH = snapH;
+            _frozenFrameUploaded = false;
+            _frozenControllerPos = useRight ? _lastGameState.RightControllerPosition : _lastGameState.LeftControllerPosition;
+            _calibWaitingForClick = true;
+
+            CalibStatusText.Text = $"IMAGE GELÉE (Point {ptNum}/{needed}) ! Tu peux baisser les bras, venir à la souris et CLIQUER sur le bout de ta manette sur la photo.";
             UpdateInteractiveBanner();
-            RedrawCalibrationOverlay();
         }
 
         private void CancelCalibration_Click(object sender, RoutedEventArgs e)
         {
+            _calibCountdownToken++;
+            _calibCountdownRunning = false;
+            _calibCountdownBanner = null;
+            _calibWaitingForClick = false;
+            _frozenCalibFrameBgra = null;
+            _frozenFrameUploaded = false;
+            _lastProcessedWebcamFrame = -1;
             _calibrationActive = false;
             _calibSamples.Clear();
-            OverlayCanvas.Children.Clear();
+            BtnStartCalib.IsEnabled = true;
+            BtnStartCalib.Content = GetNextCalibButtonText();
             ViewModeCombo.SelectedIndex = (int)PreviewViewMode.Composite;
-            CalibStatusText.Text = "Calibration annulée.";
+            CalibStatusText.Text = "Calibration réinitialisée. Clique « Capturer Point 1/3 » quand tu es prêt.";
             UpdateInteractiveBanner();
         }
 
         private void PreviewContainer_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (!_eyedropperActive && !_calibrationActive) return;
+            if (!_eyedropperActive && !(_calibrationActive && _calibWaitingForClick)) return;
             if (!TryGetNormalizedPreviewUv(e.GetPosition(PreviewContainer), out float u, out float v))
                 return;
 
@@ -638,32 +863,28 @@ namespace VortexMR.App
                 return;
             }
 
-            if (_calibrationActive)
+            if (_calibrationActive && _calibWaitingForClick)
             {
-                bool useRight = CalibHandCombo.SelectedIndex != 0;
-                bool valid = _gameConnected && (useRight ? _lastGameState.RightControllerValid != 0 : _lastGameState.LeftControllerValid != 0);
-                Vec3 worldPt = useRight ? _lastGameState.RightControllerPosition : _lastGameState.LeftControllerPosition;
-
-                if (!valid)
-                {
-                    CalibStatusText.Text = "Manette VR non détectée ! Vérifie que Beat Saber est lancé et que la manette est suivie.";
-                    return;
-                }
-
                 float clickU = _settings.MirrorWebcam ? (1f - u) : u;
                 _calibSamples.Add(new CalibrationSample
                 {
-                    WorldPoint = worldPt,
+                    WorldPoint = _frozenControllerPos,
                     ScreenU = clickU,
                     ScreenV = v
                 });
 
+                // Unfreeze live video immediately
+                _calibWaitingForClick = false;
+                _frozenCalibFrameBgra = null;
+                _frozenFrameUploaded = false;
+                _lastProcessedWebcamFrame = -1;
+
                 int needed = ChkOptimizeFov.IsChecked == true ? 4 : 3;
                 if (_calibSamples.Count < needed)
                 {
-                    CalibStatusText.Text = $"Point {_calibSamples.Count}/{needed} enregistré ! Déplace la manette ailleurs (profondeur/hauteur différente) et clique sur sa pointe.";
+                    BtnStartCalib.Content = GetNextCalibButtonText();
+                    CalibStatusText.Text = $"Point {_calibSamples.Count}/{needed} validé ! Clique maintenant « {BtnStartCalib.Content} » et tiens ta manette à une autre position.";
                     UpdateInteractiveBanner();
-                    RedrawCalibrationOverlay();
                 }
                 else
                 {
@@ -676,7 +897,8 @@ namespace VortexMR.App
                         imageHeightPx: _settings.OutputHeight);
 
                     _calibrationActive = false;
-                    OverlayCanvas.Children.Clear();
+                    _calibSamples.Clear();
+                    BtnStartCalib.Content = GetNextCalibButtonText();
                     ViewModeCombo.SelectedIndex = (int)PreviewViewMode.Composite;
                     UpdateInteractiveBanner();
 
@@ -691,8 +913,12 @@ namespace VortexMR.App
                         _settings.ActiveCamera.VerticalFovDeg = res.VerticalFovDeg;
                         _settings.Save();
                         ApplyCameraPoseToSliders();
+                        CalibStatusText.Text = res.Message + " Vérifie que le viseur bleu suit bien ta manette dans l'aperçu !";
                     }
-                    CalibStatusText.Text = res.Message;
+                    else
+                    {
+                        CalibStatusText.Text = res.Message;
+                    }
                 }
             }
         }
@@ -709,18 +935,37 @@ namespace VortexMR.App
 
         private void UpdateInteractiveBanner()
         {
-            if (_eyedropperActive)
+            if (_emptyBgCountdownRunning && !string.IsNullOrEmpty(_emptyBgCountdownBanner))
+            {
+                PreviewContainer.Cursor = Cursors.Arrow;
+                InteractiveBanner.Visibility = Visibility.Visible;
+                InteractiveBannerText.Text = _emptyBgCountdownBanner;
+            }
+            else if (_calibCountdownRunning && !string.IsNullOrEmpty(_calibCountdownBanner))
+            {
+                PreviewContainer.Cursor = Cursors.Arrow;
+                InteractiveBanner.Visibility = Visibility.Visible;
+                InteractiveBannerText.Text = _calibCountdownBanner;
+            }
+            else if (_eyedropperActive)
             {
                 PreviewContainer.Cursor = Cursors.Cross;
                 InteractiveBanner.Visibility = Visibility.Visible;
                 InteractiveBannerText.Text = "PIPETTE ACTIVE : clique sur ton fond vert dans l'aperçu pour choisir la couleur exacte.";
             }
-            else if (_calibrationActive)
+            else if (_calibrationActive && _calibWaitingForClick)
             {
                 PreviewContainer.Cursor = Cursors.Cross;
                 int needed = ChkOptimizeFov.IsChecked == true ? 4 : 3;
                 InteractiveBanner.Visibility = Visibility.Visible;
-                InteractiveBannerText.Text = $"CALIBRATION ({_calibSamples.Count}/{needed}) : clique sur la pointe de ta manette VR dans l'image.";
+                InteractiveBannerText.Text = $"PHOTO GELÉE ({_calibSamples.Count + 1}/{needed}) : clique calmement sur la pointe de ta manette VR dans l'image.";
+            }
+            else if (_calibrationActive && _calibSamples.Count > 0)
+            {
+                PreviewContainer.Cursor = Cursors.Arrow;
+                int needed = ChkOptimizeFov.IsChecked == true ? 4 : 3;
+                InteractiveBanner.Visibility = Visibility.Visible;
+                InteractiveBannerText.Text = $"Point {_calibSamples.Count}/{needed} enregistré — clique « {BtnStartCalib.Content} » à droite pour le point suivant.";
             }
             else
             {
@@ -729,12 +974,14 @@ namespace VortexMR.App
             }
         }
 
-        private void RedrawCalibrationOverlay()
+        private void RedrawCalibrationOverlay(bool ctrlReady, bool useRightHand)
         {
             OverlayCanvas.Children.Clear();
             if (PreviewImage.ActualWidth <= 1 || PreviewImage.ActualHeight <= 1) return;
 
             Point imgOrigin = PreviewImage.TranslatePoint(new Point(0, 0), PreviewContainer);
+
+            // 1. Draw captured calibration dots (pink)
             for (int i = 0; i < _calibSamples.Count; i++)
             {
                 var s = _calibSamples[i];
@@ -762,6 +1009,54 @@ namespace VortexMR.App
                 Canvas.SetLeft(lbl, px - 4);
                 Canvas.SetTop(lbl, py - 8);
                 OverlayCanvas.Children.Add(lbl);
+            }
+
+            // 2. Draw live projected VR controller crosshair (cyan) so user can verify calibration accuracy in real time
+            if (!_calibWaitingForClick && ChkShowCalibCrosshair.IsChecked == true && ctrlReady)
+            {
+                Vec3 worldPt = useRightHand ? _lastGameState.RightControllerPosition : _lastGameState.LeftControllerPosition;
+                var c = _settings.ActiveCamera;
+                double aspect = (double)_settings.OutputWidth / Math.Max(1, _settings.OutputHeight);
+
+                if (CameraCalibrationSolver.ProjectWorldToScreen(
+                    worldPt, c.PosX, c.PosY, c.PosZ,
+                    c.PitchDeg, c.YawDeg, c.RollDeg,
+                    c.VerticalFovDeg, aspect,
+                    out double projU, out double projV))
+                {
+                    double dispU = _settings.MirrorWebcam ? (1.0 - projU) : projU;
+                    if (dispU >= -0.05 && dispU <= 1.05 && projV >= -0.05 && projV <= 1.05)
+                    {
+                        double px = imgOrigin.X + dispU * PreviewImage.ActualWidth;
+                        double py = imgOrigin.Y + projV * PreviewImage.ActualHeight;
+
+                        var targetRing = new Ellipse
+                        {
+                            Width = 26, Height = 26,
+                            Stroke = Brushes.Cyan, StrokeThickness = 2.2,
+                            Fill = new SolidColorBrush(Color.FromArgb(40, 34, 211, 238))
+                        };
+                        Canvas.SetLeft(targetRing, px - 13);
+                        Canvas.SetTop(targetRing, py - 13);
+                        OverlayCanvas.Children.Add(targetRing);
+
+                        var hLine = new Line { X1 = px - 18, Y1 = py, X2 = px + 18, Y2 = py, Stroke = Brushes.Cyan, StrokeThickness = 1.5 };
+                        var vLine = new Line { X1 = px, Y1 = py - 18, X2 = px, Y2 = py + 18, Stroke = Brushes.Cyan, StrokeThickness = 1.5 };
+                        OverlayCanvas.Children.Add(hLine);
+                        OverlayCanvas.Children.Add(vLine);
+
+                        var tag = new TextBlock
+                        {
+                            Text = useRightHand ? "Manette D" : "Manette G",
+                            Foreground = Brushes.Cyan,
+                            FontWeight = FontWeights.SemiBold,
+                            FontSize = 11
+                        };
+                        Canvas.SetLeft(tag, px + 16);
+                        Canvas.SetTop(tag, py - 8);
+                        OverlayCanvas.Children.Add(tag);
+                    }
+                }
             }
         }
 
@@ -918,6 +1213,7 @@ namespace VortexMR.App
             _settings.AiSoftness = (float)SliderAiSoftness.Value;
             LblAiThr.Text = $"{_settings.AiThreshold:F2}";
             LblAiSoft.Text = $"{_settings.AiSoftness:F2}";
+            _lastProcessedWebcamFrame = -1;
 
             _settings.CropLeft = (float)SliderCropL.Value;
             _settings.CropRight = (float)SliderCropR.Value;

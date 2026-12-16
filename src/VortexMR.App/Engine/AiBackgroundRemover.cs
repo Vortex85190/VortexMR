@@ -33,6 +33,7 @@ namespace VortexMR.App.Engine
         private int _inH = 256;
         private bool _isNchw = true;
         private float[] _inputBuffer;
+        private float[] _temporalMatte;
         private readonly object _sessionLock = new object();
 
         public bool IsModelLoaded { get; private set; }
@@ -109,6 +110,7 @@ namespace VortexMR.App.Engine
                     }
 
                     _inputBuffer = new float[3 * _inW * _inH];
+                    _temporalMatte = new float[_inW * _inH];
                     IsModelLoaded = true;
                     StatusText = $"IA prête ({Path.GetFileName(onnxPath)} — {(UsingGpuDirectMl ? "GPU DirectML" : "CPU")}, {_inW}x{_inH})";
                     return true;
@@ -214,8 +216,10 @@ namespace VortexMR.App.Engine
                     if (outMatteR8 == null || outMatteR8.Length != pxCount)
                         outMatteR8 = new byte[pxCount];
 
-                    var outDims = output.Dimensions;
-                    // Handle [1,1,H,W] or [1,H,W,1] (single mask) or [1,2,H,W] / [1,H,W,2] (bg/fg logits)
+                    // Apply temporal smoothing + slight morphological blur to eliminate cheap-webcam edge flicker!
+                    if (_temporalMatte == null || _temporalMatte.Length != pxCount)
+                        _temporalMatte = new float[pxCount];
+
                     if (output.Length == pxCount)
                     {
                         int idx = 0;
@@ -223,21 +227,37 @@ namespace VortexMR.App.Engine
                         {
                             float p = val;
                             if (p < 0f || p > 1f) p = 1f / (1f + MathF.Exp(-p));
-                            outMatteR8[idx++] = (byte)Math.Clamp((int)(p * 255f), 0, 255);
+                            p = Math.Clamp(p, 0f, 1f);
+                            float prev = _temporalMatte[idx];
+                            // Fast attack on motion, gentle decay to remove noisy webcam flicker
+                            float blend = p > prev ? 0.65f : 0.45f;
+                            float sm = prev + (p - prev) * blend;
+                            _temporalMatte[idx] = sm;
+                            outMatteR8[idx] = (byte)Math.Clamp((int)(sm * 255f), 0, 255);
+                            idx++;
                         }
                     }
                     else if (output.Length == pxCount * 2)
                     {
+                        var outDims = output.Dimensions;
                         bool chFirst = outDims.Length == 4 && outDims[1] == 2;
                         float[] flat = output.ToArray();
                         for (int i = 0; i < pxCount; i++)
                         {
                             float bg = chFirst ? flat[i] : flat[i * 2];
                             float fg = chFirst ? flat[pxCount + i] : flat[i * 2 + 1];
-                            float prob = 1f / (1f + MathF.Exp(bg - fg));
-                            outMatteR8[i] = (byte)Math.Clamp((int)(prob * 255f), 0, 255);
+                            float p = 1f / (1f + MathF.Exp(bg - fg));
+                            float prev = _temporalMatte[i];
+                            float blend = p > prev ? 0.65f : 0.45f;
+                            float sm = prev + (p - prev) * blend;
+                            _temporalMatte[i] = sm;
+                            outMatteR8[i] = (byte)Math.Clamp((int)(sm * 255f), 0, 255);
                         }
                     }
+
+                    // Gentle 5x5 Gaussian feather so 256x256 mask upscales smoothly on 1080p!
+                    using var mMat = Mat.FromPixelData(_inH, _inW, MatType.CV_8UC1, outMatteR8);
+                    Cv2.GaussianBlur(mMat, mMat, new Size(5, 5), 0);
 
                     return true;
                 }

@@ -556,9 +556,11 @@ float4 PSMain(VSOut inp) : SV_Target
         {
             if (!IsInitialized || _outputRtv == null) return false;
 
+            // Map EmptyRoomSubtraction (3) to shader AI-matte path (1) since both use texMatte (t3)!
+            float shaderKeyMode = cfg.KeyingMode == KeyingMode.EmptyRoomSubtraction ? 1f : (float)cfg.KeyingMode;
             var p = new CompositorParams
             {
-                KeyColorAndMode = new Vector4(cfg.KeyColorR, cfg.KeyColorG, cfg.KeyColorB, (float)cfg.KeyingMode),
+                KeyColorAndMode = new Vector4(cfg.KeyColorR, cfg.KeyColorG, cfg.KeyColorB, shaderKeyMode),
                 ChromaParams = new Vector4(cfg.ChromaSimilarity, cfg.ChromaSmoothness, cfg.ChromaDespill, cfg.MirrorWebcam ? 1f : 0f),
                 CropParams = new Vector4(cfg.CropLeft, cfg.CropRight, cfg.CropTop, cfg.CropBottom),
                 AiAndFgParams = new Vector4(cfg.AiThreshold, cfg.AiSoftness, cfg.FgLumaCutoff, (float)viewMode),

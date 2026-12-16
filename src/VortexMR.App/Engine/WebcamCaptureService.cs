@@ -49,6 +49,7 @@ namespace VortexMR.App.Engine
         private int _activeSourceIndex;
 
         public bool IsRunning => _running;
+        public int ActiveSourceIndex => _activeSourceIndex;
         public int FrameWidth => _frameWidth;
         public int FrameHeight => _frameHeight;
         public long FrameCounter => Interlocked.Read(ref _frameCounter);
@@ -245,8 +246,9 @@ namespace VortexMR.App.Engine
         }
 
         /// <summary>
-        /// Computes a fast CPU fallback difference matte (R8) against the captured empty-room snapshot
-        /// when the user enables No-Green-Screen mode before downloading an ONNX AI model.
+        /// Computes a clean full-body background-subtraction matte (R8) against a captured empty-room snapshot
+        /// with morphological noise cleanup + Gaussian edge feathering — ideal for full-body VR players
+        /// wearing a headset at 2-3m distance on basic webcams without a green screen!
         /// </summary>
         public bool TryComputeBackgroundDiffMatte(byte[] curBgra, int w, int h, float sensitivity, ref byte[] outMatteR8)
         {
@@ -261,17 +263,32 @@ namespace VortexMR.App.Engine
             if (outMatteR8 == null || outMatteR8.Length != pixels)
                 outMatteR8 = new byte[pixels];
 
-            float gain = Math.Clamp(sensitivity, 0.1f, 1.0f) * 3.5f;
+            float thr = Math.Clamp(1.0f - sensitivity, 0.05f, 0.90f) * 0.18f;
             for (int i = 0; i < pixels; i++)
             {
                 int o = i * 4;
                 int db = Math.Abs(curBgra[o] - snap[o]);
                 int dg = Math.Abs(curBgra[o + 1] - snap[o + 1]);
                 int dr = Math.Abs(curBgra[o + 2] - snap[o + 2]);
-                float dist = (dr * 0.35f + dg * 0.45f + db * 0.20f) / 255f;
-                float a = Math.Clamp((dist - 0.06f) * 8.0f * gain, 0f, 1f);
+                // Combine max-channel chroma difference + luma difference (robust against shadows!)
+                float maxDiff = Math.Max(dr, Math.Max(dg, db)) / 255f;
+                float avgDiff = (dr + dg + db) / (3f * 255f);
+                float dist = maxDiff * 0.65f + avgDiff * 0.35f;
+                float a = Math.Clamp((dist - thr) / 0.10f, 0f, 1f);
                 outMatteR8[i] = (byte)(a * 255f);
             }
+
+            // Remove webcam grain speckles (open) and fill small holes inside dark clothes (close) + smooth edges
+            try
+            {
+                using var m = Mat.FromPixelData(h, w, MatType.CV_8UC1, outMatteR8);
+                using var k = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(5, 5));
+                Cv2.MorphologyEx(m, m, MorphTypes.Open, k);
+                Cv2.MorphologyEx(m, m, MorphTypes.Close, k);
+                Cv2.GaussianBlur(m, m, new Size(7, 7), 0);
+            }
+            catch { }
+
             return true;
         }
 
