@@ -82,6 +82,7 @@ namespace VortexMR.App.Engine
         public bool EnableVirtualCamera { get; set; } = false;
         public bool EnableBridgeCapture { get; set; } = true;
         public GameCaptureSourceMode GameCaptureMode { get; set; } = GameCaptureSourceMode.AutoBridge;
+        public VrRuntimeKind PreferredVrRuntime { get; set; } = VrRuntimeKind.MetaLink;
 
         // Custom Beat Saber paths added by user
         public List<string> ExtraBeatSaberPaths { get; set; } = new List<string>();

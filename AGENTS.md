@@ -9,8 +9,9 @@ description: Operating manual for AI coding agents working on VortexMR (Universa
 **Goal**: Build **VortexMR**, a simpler, lightweight, open-source alternative to **LIV** for real-world Mixed Reality capture across **all major PCVR games**, including **Beat Saber from its very first version to the latest (`1.0` → `1.47.0+` Unity 6)** as well as *Pistol Whip, Synth Riders, Gorilla Tag, Blade & Sorcery, BONELAB, BONEWORKS, Superhot VR, Half-Life: Alyx, Ragnarock, Job Simulator, Pavlov VR, VTOL VR, H3VR, VRChat*, and more.
 
 - **What matters most**:
-  1. **Universal PCVR Compatibility (Zero Breakage on Game Updates)**:
-     - **Bridges GPU Zéro-Copie DirectX 11**: `VortexMR.Bridge.dll` (BSIPA — Beat Saber `1.0`→`1.47+`), `VortexMR.Bridge.BepInEx.dll` (BepInEx 5), and `VortexMR.Bridge.MelonLoader.dll` (MelonLoader). All three share the exact same pure `UnityEngine.CoreModule` runtime with **ZERO game-specific DLL references** (`Main.dll`, `SiraUtil`, `BSML`, etc.).
+  1. **Universal PCVR Compatibility — 100% Usable WITHOUT SteamVR**:
+     - **Selectable VR Runtimes (`VrRuntimeManager.cs`)**: **Meta Quest Link / Air Link**, **Virtual Desktop (VDXR)**, and **SteamVR** — launches games directly via `XR_RUNTIME_JSON` (zero UAC prompt, zero SteamVR overhead, plus `-vrmode oculus` fallback for legacy pre-OpenXR games) and optional system OpenXR switch.
+     - **Bridges GPU Zéro-Copie DirectX 11**: `VortexMR.Bridge.dll` (BSIPA — Beat Saber `1.0`→`1.47+`), `VortexMR.Bridge.BepInEx.dll` (BepInEx 5), and `VortexMR.Bridge.MelonLoader.dll` (MelonLoader). All three share the exact same pure `UnityEngine.CoreModule` runtime with **ZERO game-specific DLL references** (`Main.dll`, `SiraUtil`, `BSML`, etc.) and OpenXR/Oculus/VDXR controller tracking via `InputDevices.GetDevicesWithCharacteristics` fallback.
      - **SteamVR 4-Quadrant Native Mode (Zero Mod)**: auto-generates `externalcamera.cfg` and splits Top-Left FG + Top-Right Alpha + Bottom-Left BG directly in HLSL on the GPU.
      - **Universal 2D Window Capture Mode**: captures any PCVR game window (Unreal Engine, Source 2 / Half-Life: Alyx, etc.) behind the keyed player.
   2. **Zero VR FPS Loss**:

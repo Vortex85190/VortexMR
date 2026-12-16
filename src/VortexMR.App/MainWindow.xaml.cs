@@ -73,6 +73,7 @@ namespace VortexMR.App
             _aiRemover.TryLoadExistingModel();
 
             ApplySettingsToUi();
+            RefreshVrRuntimes();
             RefreshBeatSaberList();
             RefreshGameWindowList();
             RefreshWebcamList();
@@ -91,6 +92,7 @@ namespace VortexMR.App
         private void ApplySettingsToUi()
         {
             ChkEnableBridgeCapture.IsChecked = _settings.EnableBridgeCapture;
+            VrRuntimeCombo.SelectedIndex = (int)_settings.PreferredVrRuntime;
             GameCaptureModeCombo.SelectedIndex = (int)_settings.GameCaptureMode;
             GameWindowPanel.Visibility = _settings.GameCaptureMode != GameCaptureSourceMode.AutoBridge ? Visibility.Visible : Visibility.Collapsed;
             SliderFgLuma.Value = _settings.FgLumaCutoff;
@@ -327,6 +329,67 @@ namespace VortexMR.App
                 _fpsFrameCount = 0;
                 _fpsWatch.Restart();
             }
+        }
+
+        // --- TAB 1 : RUNTIME VR (META LINK / VIRTUAL DESKTOP VDXR / STEAMVR) ---
+        private void RefreshVrRuntimes()
+        {
+            var runtimes = VrRuntimeManager.DetectRuntimes();
+            var selected = runtimes.FirstOrDefault(r => r.Kind == _settings.PreferredVrRuntime) ?? runtimes[0];
+            var sysActive = runtimes.FirstOrDefault(r => r.IsSystemActive);
+
+            string badge = selected.Kind switch
+            {
+                VrRuntimeKind.MetaLink => "Meta Link (Sans SteamVR)",
+                VrRuntimeKind.VirtualDesktop => "VDXR (Sans SteamVR)",
+                _ => "SteamVR"
+            };
+            RuntimePillText.Text = badge;
+
+            string instTxt = selected.IsInstalled ? "Installé" : "Non détecté";
+            string srvTxt = selected.IsServiceRunning ? "Service actif" : "Service en veille";
+            string sysTxt = sysActive != null ? VrRuntimeManager.GetShortName(sysActive.Kind) : "Inconnu";
+
+            RuntimeStatusDetail.Text =
+                $"{VrRuntimeManager.GetShortName(selected.Kind)} : {instTxt} ({srvTxt})  |  OpenXR Windows actuel : {sysTxt}";
+
+            if (selected.Kind != VrRuntimeKind.SteamVr && _settings.GameCaptureMode == GameCaptureSourceMode.WindowQuadrant4)
+            {
+                BridgeInstallFeedback.Text = "Info : en mode Meta Link / Virtual Desktop (sans SteamVR), utilise « Bridge GPU Zéro-Copie » (recommandé) ou « Fenêtre Jeu 2D ».";
+            }
+        }
+
+        private void VrRuntimeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoadingUi) return;
+            _settings.PreferredVrRuntime = (VrRuntimeKind)Math.Clamp(VrRuntimeCombo.SelectedIndex, 0, 2);
+            _settings.Save();
+            RefreshVrRuntimes();
+        }
+
+        private void RefreshRuntimes_Click(object sender, RoutedEventArgs e) => RefreshVrRuntimes();
+
+        private void LaunchSelectedGame_Click(object sender, RoutedEventArgs e)
+        {
+            if (BsInstallList.SelectedItem is not VrGameInstallInfo info)
+            {
+                BridgeInstallFeedback.Foreground = (Brush)FindResource("AccentPink");
+                BridgeInstallFeedback.Text = "Sélectionne d'abord un jeu VR dans la liste ci-dessous.";
+                return;
+            }
+
+            var (ok, msg) = VrRuntimeManager.LaunchGameWithRuntime(info, _settings.PreferredVrRuntime);
+            BridgeInstallFeedback.Foreground = (Brush)FindResource(ok ? "AccentGreen" : "AccentPink");
+            BridgeInstallFeedback.Text = msg;
+            RefreshVrRuntimes();
+        }
+
+        private void SetSystemOpenXr_Click(object sender, RoutedEventArgs e)
+        {
+            var (ok, msg) = VrRuntimeManager.SetSystemActiveRuntime(_settings.PreferredVrRuntime);
+            BridgeInstallFeedback.Foreground = (Brush)FindResource(ok ? "AccentGreen" : "AccentPink");
+            BridgeInstallFeedback.Text = msg;
+            RefreshVrRuntimes();
         }
 
         // --- TAB 1 : JEUX VR UNIVERSEL ---

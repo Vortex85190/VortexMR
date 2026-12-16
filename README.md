@@ -20,11 +20,14 @@ VortexMR embarque **3 moteurs de capture complémentaires** sélectionnables en 
 
 ## Guide de démarrage rapide (4 étapes)
 
-### 1. Onglet `1. Beat Saber` — Installer le Bridge en 1 clic
+### 1. Onglet `1. Jeux VR` — Choisir ton Runtime VR (Sans SteamVR !) & Installer le Bridge
 1. Lance **`VortexMR.exe`** (ou double-clique sur `Launch_VortexMR.bat`).
-2. Tes installations Beat Saber (Steam, BSManager, Oculus) apparaissent automatiquement (ou ajoute un dossier manuellement avec **`+ Dossier...`**).
-3. Sélectionne ton instance Beat Saber (avec **BSIPA** installé) et clique sur **`Installer / MAJ Bridge`**.
-4. Lance Beat Saber → le bandeau en haut passe au vert : **`Connecté : Beat Saber ...`**.
+2. **Choisis ton Runtime VR en haut de l'onglet 1** :
+   - **`Meta Quest Link / Air Link (Sans SteamVR)`** — lance tes jeux directement en OpenXR Meta / Oculus (`-vrmode oculus` auto sur les anciennes versions), **sans jamais ouvrir SteamVR** !
+   - **`Virtual Desktop — VDXR (Sans SteamVR)`** — utilise le runtime ultra-rapide **VDXR** de Virtual Desktop via `XR_RUNTIME_JSON`, **zéro SteamVR** !
+   - **`SteamVR (OpenXR / OpenVR)`** — si tu préfères SteamVR ou le mode 4-Quadrants `externalcamera.cfg`.
+   - *(Tu peux cliquer **`Lancer le jeu (ce Runtime)`** pour démarrer directement sans droits admin, ou **`Définir OpenXR système`** si tu lances depuis BSManager / Steam.)*
+3. Sélectionne ton jeu VR dans la liste (Beat Saber, BONELAB, VRChat, VTOL VR, Pistol Whip, etc.) et clique sur **`Installer / Activer MR`**.
 
 ### 2. Onglet `2. Caméra` — Webcam & Détourage (Fond vert ou Sans fond vert)
 1. Choisis ta webcam / carte d'acquisition et clique sur **`Démarrer Webcam`**.

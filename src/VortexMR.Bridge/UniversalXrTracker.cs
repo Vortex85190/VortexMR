@@ -14,9 +14,14 @@ namespace VortexMR.Bridge
     {
         private bool _initialized;
 
-        // Modern XR (Unity 2019 -> Unity 6)
+        // Modern XR (Unity 2019 -> Unity 6: Meta Link OpenXR, Virtual Desktop VDXR, SteamVR)
         private Type _xrNodeType;
         private MethodInfo _getDeviceAtXrNode;
+        private MethodInfo _getDevicesWithChars;
+        private System.Collections.IList _charDeviceList;
+        private object _charHead;
+        private object _charLeft;
+        private object _charRight;
         private MethodInfo _tryGetVec3;
         private MethodInfo _tryGetQuat;
         private object _usagePos;
@@ -72,6 +77,30 @@ namespace VortexMR.Bridge
                             else if (ps[0].ParameterType == _usageRot.GetType())
                                 _tryGetQuat = m;
                         }
+
+                        // Characteristics fallback (extra reliability on Meta Link / Virtual Desktop VDXR OpenXR!)
+                        Type charEnum = FindType("UnityEngine.XR.InputDeviceCharacteristics");
+                        if (charEnum != null)
+                        {
+                            var listType = typeof(System.Collections.Generic.List<>).MakeGenericType(deviceType);
+                            _getDevicesWithChars = inputDevicesType.GetMethod(
+                                "GetDevicesWithCharacteristics",
+                                BindingFlags.Public | BindingFlags.Static,
+                                null,
+                                new[] { charEnum, listType },
+                                null);
+                            if (_getDevicesWithChars != null)
+                            {
+                                _charDeviceList = (System.Collections.IList)Activator.CreateInstance(listType);
+                                uint hMask = Convert.ToUInt32(Enum.Parse(charEnum, "HeadMounted"));
+                                uint cMask = Convert.ToUInt32(Enum.Parse(charEnum, "Controller"));
+                                uint lMask = Convert.ToUInt32(Enum.Parse(charEnum, "Left"));
+                                uint rMask = Convert.ToUInt32(Enum.Parse(charEnum, "Right"));
+                                _charHead = Enum.ToObject(charEnum, hMask);
+                                _charLeft = Enum.ToObject(charEnum, cMask | lMask);
+                                _charRight = Enum.ToObject(charEnum, cMask | rMask);
+                            }
+                        }
                     }
                 }
             }
@@ -125,6 +154,31 @@ namespace VortexMR.Bridge
 
                         if (okP && pos.sqrMagnitude > 0.0001f)
                             return true;
+                    }
+
+                    // Characteristics fallback for OpenXR / Meta Link / Virtual Desktop VDXR controllers
+                    if (_getDevicesWithChars != null && _charDeviceList != null)
+                    {
+                        _charDeviceList.Clear();
+                        _args2[0] = which == 0 ? _charHead : (which == 1 ? _charLeft : _charRight);
+                        _args2[1] = _charDeviceList;
+                        _getDevicesWithChars.Invoke(null, _args2);
+                        for (int i = 0; i < _charDeviceList.Count; i++)
+                        {
+                            object cDev = _charDeviceList[i];
+                            if (cDev == null) continue;
+                            _args2[0] = _usagePos;
+                            _args2[1] = Vector3.zero;
+                            bool okP = (bool)_tryGetVec3.Invoke(cDev, _args2);
+                            if (!okP) continue;
+                            pos = (Vector3)_args2[1];
+                            _args2[0] = _usageRot;
+                            _args2[1] = Quaternion.identity;
+                            bool okR = (bool)_tryGetQuat.Invoke(cDev, _args2);
+                            if (okR) rot = (Quaternion)_args2[1];
+                            if (pos.sqrMagnitude > 0.0001f)
+                                return true;
+                        }
                     }
                 }
                 catch { }

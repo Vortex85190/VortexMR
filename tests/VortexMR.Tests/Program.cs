@@ -45,6 +45,7 @@ namespace VortexMR.Tests
             TestCameraCalibrationSolver();
             TestBeatSaberAutoDiscovery();
             TestUniversalVrGameDiscoveryAndExternalCam();
+            TestVrRuntimeDetection();
             TestHlslShaderAndD3D11Compositor();
             TestSyntheticTestCameras();
             TestD3D11ZeroCopySharedTextureInterop();
@@ -151,6 +152,22 @@ namespace VortexMR.Tests
             string cfgText = VrGameLocator.BuildExternalCameraConfigText(new Vec3(1.25f, 1.60f, -2.40f), 8.5f, -15f, 0f, 54f);
             Assert("externalcamera.cfg generator emits valid SteamVR 4-Quadrant fields",
                 cfgText.Contains("x=1.2500") && cfgText.Contains("y=1.6000") && cfgText.Contains("fov=54.00") && cfgText.Contains("m=0"));
+        }
+
+        private static void TestVrRuntimeDetection()
+        {
+            var runtimes = VrRuntimeManager.DetectRuntimes();
+            Assert("VrRuntimeManager returns all 3 runtime slots (Meta Link, Virtual Desktop VDXR, SteamVR)",
+                runtimes.Count == 3);
+            int installed = 0;
+            foreach (var r in runtimes)
+            {
+                if (r.IsInstalled) installed++;
+                Console.WriteLine($"    Runtime: {r.DisplayName} | Installed={r.IsInstalled} | Active={r.IsSystemActive} | Running={r.IsServiceRunning}");
+            }
+            Assert("VrRuntimeManager detects at least 1 installed non-SteamVR or SteamVR OpenXR runtime", installed >= 1);
+            Assert("Meta Link and Virtual Desktop runtimes require ZERO SteamVR",
+                !runtimes[0].RequiresSteamVr && !runtimes[1].RequiresSteamVr && runtimes[2].RequiresSteamVr);
         }
 
         private static void TestHlslShaderAndD3D11Compositor()
