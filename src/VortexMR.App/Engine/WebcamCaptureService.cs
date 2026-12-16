@@ -152,6 +152,8 @@ namespace VortexMR.App.Engine
                 Name = "VortexMR.WebcamCapture",
                 Priority = ThreadPriority.AboveNormal
             };
+            // DirectShow COM requires an STA thread; without STA, OpenCV DSHOW fails with "can't be used to capture by index"!
+            _captureThread.SetApartmentState(ApartmentState.STA);
             _captureThread.Start();
         }
 
@@ -523,69 +525,132 @@ namespace VortexMR.App.Engine
             }
         }
 
+        private static VideoCapture TryOpenAndVerifyCamera(int deviceIndex, int prefW, int prefH, int prefFps, out string backendLabel, out Mat firstFrame)
+        {
+            firstFrame = new Mat();
+            backendLabel = "";
+
+            // Disable broken MSMF hardware MFT transforms (prevents 0xC00D3704 on USB 2.0 MJPEG webcams!)
+            Environment.SetEnvironmentVariable("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0");
+
+            // Progressive negotiation:
+            // 1) DSHOW native (most reliable on STA threads — respects camera's own supported FPS like 30fps!)
+            // 2) DSHOW with MJPG + requested resolution at 30fps (many USB webcams cap at 30fps even for 1080p!)
+            // 3) MSMF native (SW transforms)
+            var attempts = new (VideoCaptureAPIs api, bool setProps, int w, int h, int fps, bool useMjpg, string label)[]
+            {
+                (VideoCaptureAPIs.DSHOW, true,  Math.Min(prefW, 1280), Math.Min(prefH, 720), 30, true,  "DSHOW-720p30"),
+                (VideoCaptureAPIs.DSHOW, false, 0, 0, 0, false, "DSHOW-Natif"),
+                (VideoCaptureAPIs.MSMF,  false, 0, 0, 0, false, "MSMF-Natif")
+            };
+
+            foreach (var (api, setProps, w, h, fps, useMjpg, label) in attempts)
+            {
+                VideoCapture cap = null;
+                try
+                {
+                    cap = new VideoCapture(deviceIndex, api);
+                    if (!cap.IsOpened())
+                    {
+                        cap.Dispose();
+                        continue;
+                    }
+
+                    if (setProps)
+                    {
+                        if (useMjpg) cap.Set(VideoCaptureProperties.FourCC, FourCC.MJPG);
+                        cap.Set(VideoCaptureProperties.FrameWidth, w);
+                        cap.Set(VideoCaptureProperties.FrameHeight, h);
+                        cap.Set(VideoCaptureProperties.Fps, fps);
+                        cap.Set(VideoCaptureProperties.BufferSize, 1);
+                    }
+
+                    // Verify the camera actually delivers a valid non-empty frame within ~1.2s
+                    var sw = Stopwatch.StartNew();
+                    bool gotFrame = false;
+                    while (sw.ElapsedMilliseconds < 1200)
+                    {
+                        if (cap.Read(firstFrame) && !firstFrame.Empty() && firstFrame.Cols > 0 && firstFrame.Rows > 0)
+                        {
+                            gotFrame = true;
+                            break;
+                        }
+                        Thread.Sleep(25);
+                    }
+
+                    if (gotFrame)
+                    {
+                        backendLabel = label;
+                        return cap;
+                    }
+
+                    cap.Dispose();
+                }
+                catch
+                {
+                    try { cap?.Dispose(); } catch { }
+                }
+            }
+
+            firstFrame.Dispose();
+            firstFrame = null;
+            return null;
+        }
+
         private void CaptureLoop(int deviceIndex, int prefW, int prefH, int prefFps)
         {
             VideoCapture cap = null;
+            Mat firstFrame = null;
             try
             {
-                cap = new VideoCapture(deviceIndex, VideoCaptureAPIs.DSHOW);
-                if (!cap.IsOpened())
-                {
-                    cap.Dispose();
-                    cap = new VideoCapture(deviceIndex, VideoCaptureAPIs.MSMF);
-                }
+                StatusMessage = $"Négociation caméra #{deviceIndex + 1}...";
+                cap = TryOpenAndVerifyCamera(deviceIndex, prefW, prefH, prefFps, out string backend, out firstFrame);
 
-                if (!cap.IsOpened())
+                if (cap == null)
                 {
-                    StatusMessage = $"Impossible d'ouvrir la caméra #{deviceIndex + 1}";
+                    StatusMessage = $"Caméra #{deviceIndex + 1} muette ou occupée (aucune image reçue)";
                     _running = false;
                     return;
                 }
 
-                cap.Set(VideoCaptureProperties.FourCC, FourCC.MJPG);
-                cap.Set(VideoCaptureProperties.FrameWidth, prefW);
-                cap.Set(VideoCaptureProperties.FrameHeight, prefH);
-                cap.Set(VideoCaptureProperties.Fps, prefFps);
-                cap.Set(VideoCaptureProperties.BufferSize, 1);
-
                 using var bgrMat = new Mat();
                 using var bgraMat = new Mat();
 
+                // Push the already-verified first frame immediately!
+                if (firstFrame != null && !firstFrame.Empty())
+                {
+                    Cv2.CvtColor(firstFrame, bgraMat, ColorConversionCodes.BGR2BGRA);
+                    int fw = bgraMat.Cols, fh = bgraMat.Rows;
+                    byte[] copy0 = new byte[fw * fh * 4];
+                    Marshal.Copy(bgraMat.Data, copy0, 0, copy0.Length);
+                    PushFrameToRing(copy0, fw, fh);
+                    StatusMessage = $"Actif : {fw}x{fh} ({backend})";
+                    firstFrame.Dispose();
+                    firstFrame = null;
+                }
+
+                int emptyStreak = 0;
                 while (_running)
                 {
                     if (!cap.Read(bgrMat) || bgrMat.Empty())
                     {
+                        emptyStreak++;
+                        if (emptyStreak > 100)
+                        {
+                            StatusMessage = $"Flux caméra interrompu ({backend})";
+                        }
                         Thread.Sleep(5);
                         continue;
                     }
 
+                    emptyStreak = 0;
                     Cv2.CvtColor(bgrMat, bgraMat, ColorConversionCodes.BGR2BGRA);
                     int w = bgraMat.Cols;
                     int h = bgraMat.Rows;
-                    int byteCount = w * h * 4;
-                    byte[] copy = new byte[byteCount];
-                    Marshal.Copy(bgraMat.Data, copy, 0, byteCount);
-
-                    long tsMs = Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
-                    lock (_lock)
-                    {
-                        _frameWidth = w;
-                        _frameHeight = h;
-                        _latestBgra = copy;
-                        _ring.Enqueue(new TimedFrame
-                        {
-                            TimestampMs = tsMs,
-                            Width = w,
-                            Height = h,
-                            Bgra = copy
-                        });
-
-                        // Cap ring buffer to ~500 ms max
-                        while (_ring.Count > 36) _ring.Dequeue();
-                    }
-
-                    Interlocked.Increment(ref _frameCounter);
-                    StatusMessage = $"Actif : {w}x{h}";
+                    byte[] copy = new byte[w * h * 4];
+                    Marshal.Copy(bgraMat.Data, copy, 0, copy.Length);
+                    PushFrameToRing(copy, w, h);
+                    StatusMessage = $"Actif : {w}x{h} ({backend})";
                 }
             }
             catch (Exception ex)
@@ -594,6 +659,7 @@ namespace VortexMR.App.Engine
             }
             finally
             {
+                try { firstFrame?.Dispose(); } catch { }
                 try { cap?.Dispose(); } catch { }
                 _running = false;
             }

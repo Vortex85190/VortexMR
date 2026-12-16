@@ -35,8 +35,14 @@ namespace VortexMR.Tests
             }
         }
 
-        private static int Main()
+        private static int Main(string[] args)
         {
+            if (args != null && args.Length > 0 && args[0] == "--probe-cam")
+            {
+                ProbeRealWebcam();
+                return 0;
+            }
+
             Console.WriteLine("============================================");
             Console.WriteLine(" VortexMR — Automated Verification Tests");
             Console.WriteLine("============================================");
@@ -294,6 +300,27 @@ namespace VortexMR.Tests
 
             sender.Unregister();
             Assert("Spout2Sender unregisters cleanly", !sender.IsActive);
+        }
+
+        private static void ProbeRealWebcam()
+        {
+            Console.WriteLine("=== Probing PC Camera (index 0) via WebcamCaptureService ===");
+            using var svc = new WebcamCaptureService();
+            svc.Start(0, 1920, 1080, 60);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 5000 && svc.FrameCounter < 3)
+            {
+                System.Threading.Thread.Sleep(50);
+            }
+            bool got = svc.TryGetFrame(out byte[] bgra, out int w, out int h);
+            long nonZero = 0;
+            if (got && bgra != null)
+            {
+                for (int i = 0; i < bgra.Length; i += 4)
+                    if (bgra[i] > 5 || bgra[i + 1] > 5 || bgra[i + 2] > 5) nonZero++;
+            }
+            Console.WriteLine($"Result: Got={got}, Frames={svc.FrameCounter}, Size={w}x{h}, NonBlackPx={nonZero}, Status='{svc.StatusMessage}'");
+            svc.Stop();
         }
     }
 }
