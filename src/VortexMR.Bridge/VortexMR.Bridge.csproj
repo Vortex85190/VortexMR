@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>VortexMR.Bridge</AssemblyName>
+    <RootNamespace>VortexMR.Bridge</RootNamespace>
+    <BeatSaberDir Condition="'$(BeatSaberDir)' == ''">D:\steam\steamapps\common\Beat Saber</BeatSaberDir>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <!-- Embed VortexMrIpc.cs directly so VortexMR.Bridge.dll is a 100% self-contained single DLL (zero Libs/ needed!) -->
+  <ItemGroup>
+    <Compile Include="..\VortexMR.Shared\VortexMrIpc.cs" Link="Shared\VortexMrIpc.cs" />
+    <EmbeddedResource Include="manifest.json" />
+  </ItemGroup>
+
+  <!-- Minimal, version-agnostic references ONLY: UnityEngine.CoreModule + IPA.Loader (NO Main.dll, NO SiraUtil, NO BSML!) -->
+  <ItemGroup>
+    <Reference Include="IPA.Loader">
+      <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\IPA.Loader.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

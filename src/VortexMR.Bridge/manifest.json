@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bsmg/BSIPA-MetadataFileSchema/master/Schema.json",
+  "id": "VortexMR.Bridge",
+  "name": "VortexMR Bridge",
+  "author": "Vortex85190",
+  "version": "1.0.0",
+  "description": "Universal zero-dependency Mixed Reality GPU bridge for VortexMR. Works across Beat Saber versions (Unity 2018 through Unity 6 / 1.47+).",
+  "gameVersion": "1.40.8",
+  "dependsOn": {
+    "BSIPA": "^4.0.0"
+  }
+}

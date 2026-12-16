@@ -1,0 +1,160 @@
+using System;
+using System.Reflection;
+using UnityEngine;
+
+namespace VortexMR.Bridge
+{
+    /// <summary>
+    /// Version-agnostic reflection-based VR HMD & Controller pose reader.
+    /// Supports Unity 2019 -> Unity 6 (UnityEngine.XR.InputDevices) AND automatically falls back
+    /// to legacy Unity 2017/2018 (UnityEngine.XR.InputTracking / UnityEngine.VR.InputTracking)
+    /// so Beat Saber from 0.10/1.0 through 1.47.0+ works from a single compiled DLL!
+    /// </summary>
+    internal sealed class UniversalXrTracker
+    {
+        private bool _initialized;
+
+        // Modern XR (Unity 2019 -> Unity 6)
+        private Type _xrNodeType;
+        private MethodInfo _getDeviceAtXrNode;
+        private MethodInfo _tryGetVec3;
+        private MethodInfo _tryGetQuat;
+        private object _usagePos;
+        private object _usageRot;
+        private object _nodeHead;
+        private object _nodeLeft;
+        private object _nodeRight;
+
+        // Legacy XR (Unity 2017/2018)
+        private MethodInfo _legacyGetLocalPos;
+        private MethodInfo _legacyGetLocalRot;
+        private object _legacyHead;
+        private object _legacyLeft;
+        private object _legacyRight;
+
+        private readonly object[] _args1 = new object[1];
+        private readonly object[] _args2 = new object[2];
+
+        public void EnsureInitialized()
+        {
+            if (_initialized) return;
+            _initialized = true;
+
+            try
+            {
+                Type inputDevicesType = FindType("UnityEngine.XR.InputDevices");
+                Type commonUsagesType = FindType("UnityEngine.XR.CommonUsages");
+                Type xrNodeType = FindType("UnityEngine.XR.XRNode");
+
+                if (inputDevicesType != null && commonUsagesType != null && xrNodeType != null)
+                {
+                    _xrNodeType = xrNodeType;
+                    _getDeviceAtXrNode = inputDevicesType.GetMethod("GetDeviceAtXRNode", BindingFlags.Public | BindingFlags.Static);
+                    _nodeHead = Enum.Parse(xrNodeType, "Head");
+                    _nodeLeft = Enum.Parse(xrNodeType, "LeftHand");
+                    _nodeRight = Enum.Parse(xrNodeType, "RightHand");
+
+                    FieldInfo posField = commonUsagesType.GetField("devicePosition", BindingFlags.Public | BindingFlags.Static);
+                    FieldInfo rotField = commonUsagesType.GetField("deviceRotation", BindingFlags.Public | BindingFlags.Static);
+                    _usagePos = posField?.GetValue(null);
+                    _usageRot = rotField?.GetValue(null);
+
+                    Type deviceType = _getDeviceAtXrNode?.ReturnType;
+                    if (deviceType != null && _usagePos != null && _usageRot != null)
+                    {
+                        foreach (var m in deviceType.GetMethods(BindingFlags.Public | BindingFlags.Instance))
+                        {
+                            if (m.Name != "TryGetFeatureValue") continue;
+                            var ps = m.GetParameters();
+                            if (ps.Length != 2) continue;
+                            if (ps[0].ParameterType == _usagePos.GetType())
+                                _tryGetVec3 = m;
+                            else if (ps[0].ParameterType == _usageRot.GetType())
+                                _tryGetQuat = m;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            // Legacy Unity 2017/2018 fallback
+            if (_tryGetVec3 == null)
+            {
+                try
+                {
+                    Type tracking = FindType("UnityEngine.XR.InputTracking") ?? FindType("UnityEngine.VR.InputTracking");
+                    Type nodeType = FindType("UnityEngine.XR.XRNode") ?? FindType("UnityEngine.VR.VRNode");
+                    if (tracking != null && nodeType != null)
+                    {
+                        _legacyGetLocalPos = tracking.GetMethod("GetLocalPosition", BindingFlags.Public | BindingFlags.Static);
+                        _legacyGetLocalRot = tracking.GetMethod("GetLocalRotation", BindingFlags.Public | BindingFlags.Static);
+                        _legacyHead = Enum.Parse(nodeType, "Head");
+                        _legacyLeft = Enum.Parse(nodeType, "LeftHand");
+                        _legacyRight = Enum.Parse(nodeType, "RightHand");
+                    }
+                }
+                catch { }
+            }
+        }
+
+        public bool TryGetNodePose(int which, out Vector3 pos, out Quaternion rot)
+        {
+            EnsureInitialized();
+            pos = Vector3.zero;
+            rot = Quaternion.identity;
+
+            // Modern InputDevices path
+            if (_getDeviceAtXrNode != null && _tryGetVec3 != null && _tryGetQuat != null)
+            {
+                try
+                {
+                    object node = which == 0 ? _nodeHead : (which == 1 ? _nodeLeft : _nodeRight);
+                    _args1[0] = node;
+                    object dev = _getDeviceAtXrNode.Invoke(null, _args1);
+                    if (dev != null)
+                    {
+                        _args2[0] = _usagePos;
+                        _args2[1] = Vector3.zero;
+                        bool okP = (bool)_tryGetVec3.Invoke(dev, _args2);
+                        if (okP) pos = (Vector3)_args2[1];
+
+                        _args2[0] = _usageRot;
+                        _args2[1] = Quaternion.identity;
+                        bool okR = (bool)_tryGetQuat.Invoke(dev, _args2);
+                        if (okR) rot = (Quaternion)_args2[1];
+
+                        if (okP && pos.sqrMagnitude > 0.0001f)
+                            return true;
+                    }
+                }
+                catch { }
+            }
+
+            // Legacy InputTracking path
+            if (_legacyGetLocalPos != null && _legacyGetLocalRot != null)
+            {
+                try
+                {
+                    object node = which == 0 ? _legacyHead : (which == 1 ? _legacyLeft : _legacyRight);
+                    _args1[0] = node;
+                    pos = (Vector3)_legacyGetLocalPos.Invoke(null, _args1);
+                    rot = (Quaternion)_legacyGetLocalRot.Invoke(null, _args1);
+                    return pos.sqrMagnitude > 0.0001f;
+                }
+                catch { }
+            }
+
+            return false;
+        }
+
+        private static Type FindType(string fullName)
+        {
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                var t = asm.GetType(fullName, false);
+                if (t != null) return t;
+            }
+            return null;
+        }
+    }
+}

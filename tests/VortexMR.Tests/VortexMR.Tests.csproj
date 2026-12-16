@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\VortexMR.Shared\VortexMR.Shared.csproj" />
+    <ProjectReference Include="..\..\src\VortexMR.App\VortexMR.App.csproj" />
+  </ItemGroup>
+
+  <!-- Include Bridge's D3D11SharedTextureExporter directly so we live-test its exact COM vtable slots on real hardware D3D11! -->
+  <ItemGroup>
+    <Compile Include="..\..\src\VortexMR.Bridge\D3D11SharedTextureExporter.cs" Link="D3D11SharedTextureExporter.cs" />
+  </ItemGroup>
+</Project>

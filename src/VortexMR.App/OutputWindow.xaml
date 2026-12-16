@@ -1,0 +1,12 @@
+<Window x:Class="VortexMR.App.OutputWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VortexMR Output (OBS)"
+        Width="1280" Height="720"
+        Background="Black"
+        MouseDoubleClick="Window_MouseDoubleClick"
+        KeyDown="Window_KeyDown">
+    <Grid>
+        <Image x:Name="OutputImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="Linear"/>
+    </Grid>
+</Window>

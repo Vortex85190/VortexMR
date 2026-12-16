@@ -1,0 +1,379 @@
+<Window x:Class="VortexMR.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VortexMR — Mixed Reality pour Beat Saber (Toutes Versions)"
+        Width="1380" Height="820" MinWidth="1080" MinHeight="680"
+        Background="{StaticResource BgDeep}"
+        Closing="Window_Closing">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1.65*"/>
+            <ColumnDefinition Width="470"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- COLONNE GAUCHE : APERÇU LIVE 16:9 + BARRE D'ÉTAT -->
+        <Grid Grid.Column="0" Margin="14,12,8,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Barre supérieure -->
+            <Border Grid.Row="0" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderSubtle}"
+                    BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,0,10">
+                <DockPanel>
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                        <TextBlock Text="VortexMR" FontSize="19" FontWeight="Bold" Foreground="{StaticResource AccentCyan}"/>
+                        <TextBlock Text="v1.0" FontSize="11" Foreground="{StaticResource TextMuted}" VerticalAlignment="Bottom" Margin="6,0,14,2"/>
+                        <Border x:Name="GameStatusPill" Background="#27272A" CornerRadius="12" Padding="10,3" VerticalAlignment="Center">
+                            <TextBlock x:Name="GameStatusText" Text="En attente de Beat Saber..." FontSize="12" FontWeight="SemiBold"/>
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Border x:Name="SpoutPill" Background="#1E293B" CornerRadius="10" Padding="8,3" Margin="0,0,8,0">
+                            <TextBlock x:Name="SpoutStatusShort" Text="Spout2 : ON" FontSize="11" Foreground="{StaticResource AccentGreen}"/>
+                        </Border>
+                        <TextBlock x:Name="FpsText" Text="0 FPS" FontSize="12" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <ComboBox x:Name="ViewModeCombo" Width="155" SelectionChanged="ViewModeCombo_SelectionChanged">
+                            <ComboBoxItem Content="Vue : Final MR" IsSelected="True"/>
+                            <ComboBoxItem Content="Vue : Webcam brute"/>
+                            <ComboBoxItem Content="Vue : Masque Alpha"/>
+                            <ComboBoxItem Content="Vue : Foreground seul"/>
+                            <ComboBoxItem Content="Vue : Background seul"/>
+                        </ComboBox>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Zone vidéo interactive (Pipette + Calibration 3 points) -->
+            <Border Grid.Row="1" Background="#05070C" BorderBrush="{StaticResource BorderSubtle}"
+                    BorderThickness="1" CornerRadius="10" ClipToBounds="True">
+                <Grid x:Name="PreviewContainer" MouseLeftButtonDown="PreviewContainer_MouseLeftButtonDown" Cursor="Arrow">
+                    <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="Linear"/>
+                    <Canvas x:Name="OverlayCanvas" IsHitTestVisible="False"/>
+
+                    <!-- Bandeau d'instruction contextuel (Pipette ou Calibration) -->
+                    <Border x:Name="InteractiveBanner" Visibility="Collapsed"
+                            Background="#CC0F172A" BorderBrush="{StaticResource AccentPink}" BorderThickness="1.5"
+                            CornerRadius="8" Padding="14,8" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0">
+                        <TextBlock x:Name="InteractiveBannerText" FontSize="13" FontWeight="SemiBold" Foreground="#FDE047"/>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Barre inférieure d'infos -->
+            <Border Grid.Row="2" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderSubtle}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,10,0,0">
+                <DockPanel>
+                    <TextBlock x:Name="TelemetryText" DockPanel.Dock="Left" FontSize="11.5" Foreground="{StaticResource TextMuted}"
+                               Text="HMD: -- | Manette G: -- | Manette D: -- | Coupe: --"/>
+                    <TextBlock x:Name="WebcamShortText" DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="11.5"
+                               Foreground="{StaticResource AccentCyan}" Text="Webcam : arrêtée"/>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- COLONNE DROITE : 4 ONGLETS SIMPLES -->
+        <Border Grid.Column="1" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderSubtle}"
+                BorderThickness="1" CornerRadius="10" Margin="6,12,14,12" Padding="8">
+            <TabControl x:Name="MainTabs" Background="Transparent" BorderThickness="0">
+
+                <!-- ONGLET 1 : BEAT SABER -->
+                <TabItem Header="1. Beat Saber">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6">
+                        <StackPanel>
+                            <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12" Margin="0,4,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Installations Beat Saber détectées" FontWeight="Bold" FontSize="14" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Compatible de Beat Saber 1.0 jusqu'aux dernières versions (Unity 2018 → Unity 6 / 1.47+)."
+                                               FontSize="11.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                                    <ListBox x:Name="BsInstallList" Height="130" Background="#0F1422" Foreground="{StaticResource TextMain}"
+                                             BorderBrush="{StaticResource BorderSubtle}" DisplayMemberPath="DisplayLabel"/>
+
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <Button Content="Installer / MAJ Bridge" Style="{StaticResource PrimaryButton}" Click="InstallBridge_Click" Margin="0,0,6,6"/>
+                                        <Button Content="Désinstaller" Click="UninstallBridge_Click" Margin="0,0,6,6"/>
+                                        <Button Content="Actualiser" Click="RefreshBsInstalls_Click" Margin="0,0,6,6"/>
+                                        <Button Content="+ Dossier..." Click="AddCustomBsFolder_Click" Margin="0,0,0,6"/>
+                                    </WrapPanel>
+
+                                    <TextBlock x:Name="BridgeInstallFeedback" Text="" FontSize="11.5" Foreground="{StaticResource AccentGreen}"
+                                               TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Rendu &amp; Performance VR" FontWeight="Bold" FontSize="14" Margin="0,0,0,6"/>
+                                    <CheckBox x:Name="ChkEnableBridgeCapture" Content="Activer le rendu Mixed Reality dans Beat Saber" IsChecked="True"
+                                              Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+
+                                    <TextBlock Text="Résolution de sortie (BG / FG / Spout2)" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,8,0,2"/>
+                                    <ComboBox x:Name="ResolutionCombo" SelectionChanged="ResolutionCombo_SelectionChanged">
+                                        <ComboBoxItem Content="1280 x 720 (HD 60 FPS — Recommandé)" Tag="1280x720" IsSelected="True"/>
+                                        <ComboBoxItem Content="1920 x 1080 (Full HD)" Tag="1920x1080"/>
+                                        <ComboBoxItem Content="960 x 540 (Ultra léger)" Tag="960x540"/>
+                                    </ComboBox>
+
+                                    <TextBlock Text="Seuil de transparence Foreground (Sabres/Notes devant toi)" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,8,0,0"/>
+                                    <Slider x:Name="SliderFgLuma" Minimum="0.005" Maximum="0.20" Value="0.03" ValueChanged="SettingsSlider_ValueChanged"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#121A2B" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="8" Padding="10">
+                                <TextBlock FontSize="11.5" Foreground="#BAE6FD" TextWrapping="Wrap"
+                                           Text="Astuce : quand VortexMR est fermé, le Bridge se met automatiquement en veille (0 % d'impact GPU dans Beat Saber). Installe le Bridge une seule fois sur tes instances, puis lance simplement Beat Saber !"/>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- ONGLET 2 : CAMÉRA & DÉTOURAGE -->
+                <TabItem Header="2. Caméra">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6">
+                        <StackPanel>
+                            <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12" Margin="0,4,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Source Caméra / Capture" FontWeight="Bold" FontSize="14" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="WebcamCombo"/>
+                                    <WrapPanel Margin="0,6,0,4">
+                                        <Button x:Name="BtnToggleWebcam" Content="Démarrer Webcam" Style="{StaticResource PrimaryButton}" Click="ToggleWebcam_Click" Margin="0,0,6,6"/>
+                                        <Button Content="Actualiser caméras" Click="RefreshWebcams_Click" Margin="0,0,0,6"/>
+                                    </WrapPanel>
+
+                                    <CheckBox x:Name="ChkMirrorWebcam" Content="Effet miroir horizontal" Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+
+                                    <DockPanel Margin="0,6,0,0">
+                                        <TextBlock Text="Synchronisation latence webcam" FontSize="12"/>
+                                        <TextBlock x:Name="LblWebcamDelay" Text="0 ms" HorizontalAlignment="Right" Foreground="{StaticResource AccentCyan}" FontSize="12"/>
+                                    </DockPanel>
+                                    <Slider x:Name="SliderWebcamDelay" Minimum="0" Maximum="300" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="SettingsSlider_ValueChanged"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Mode de détourage" FontWeight="Bold" FontSize="14" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="KeyingModeCombo" SelectionChanged="KeyingModeCombo_SelectionChanged">
+                                        <ComboBoxItem Content="Fond vert / bleu (Chroma Key GPU)" IsSelected="True"/>
+                                        <ComboBoxItem Content="Sans fond vert (IA DirectML / Fond vide)"/>
+                                        <ComboBoxItem Content="Aucun (Webcam brute)"/>
+                                    </ComboBox>
+
+                                    <!-- Panel Chroma Key -->
+                                    <StackPanel x:Name="ChromaPanel" Margin="0,8,0,0">
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Button x:Name="BtnEyedropper" Content="Pipette couleur (Cliquer aperçu)" Style="{StaticResource AccentButton}" Click="Eyedropper_Click"/>
+                                            <Border x:Name="KeyColorSwatch" Width="34" Height="28" CornerRadius="5" Margin="8,0,0,0"
+                                                    Background="#0DD91A" BorderBrush="White" BorderThickness="1"/>
+                                        </StackPanel>
+
+                                        <DockPanel>
+                                            <TextBlock Text="Tolérance (Similarity)" FontSize="12"/>
+                                            <TextBlock x:Name="LblSim" Text="0.34" HorizontalAlignment="Right" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                                        </DockPanel>
+                                        <Slider x:Name="SliderChromaSim" Minimum="0.05" Maximum="0.75" Value="0.34" ValueChanged="SettingsSlider_ValueChanged"/>
+
+                                        <DockPanel>
+                                            <TextBlock Text="Lissage des bords (Smoothness)" FontSize="12"/>
+                                            <TextBlock x:Name="LblSmooth" Text="0.12" HorizontalAlignment="Right" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                                        </DockPanel>
+                                        <Slider x:Name="SliderChromaSmooth" Minimum="0.01" Maximum="0.45" Value="0.12" ValueChanged="SettingsSlider_ValueChanged"/>
+
+                                        <DockPanel>
+                                            <TextBlock Text="Anti-reflets verts (Despill)" FontSize="12"/>
+                                            <TextBlock x:Name="LblDespill" Text="0.70" HorizontalAlignment="Right" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                                        </DockPanel>
+                                        <Slider x:Name="SliderChromaDespill" Minimum="0.0" Maximum="1.0" Value="0.70" ValueChanged="SettingsSlider_ValueChanged"/>
+                                    </StackPanel>
+
+                                    <!-- Panel IA / Sans fond vert -->
+                                    <StackPanel x:Name="AiPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                                        <TextBlock x:Name="AiStatusText" Text="Modèle IA non chargé" FontSize="11.5" Foreground="#FDE047" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                        <WrapPanel Margin="0,0,0,6">
+                                            <Button x:Name="BtnDownloadAi" Content="Télécharger Modèle IA" Style="{StaticResource PrimaryButton}" Click="DownloadAiModel_Click" Margin="0,0,6,6"/>
+                                            <Button Content="Importer .onnx..." Click="ImportOnnx_Click" Margin="0,0,6,6"/>
+                                            <Button Content="Capturer fond vide" Click="CaptureEmptyBg_Click" Margin="0,0,0,6"/>
+                                        </WrapPanel>
+
+                                        <DockPanel>
+                                            <TextBlock Text="Seuil de découpe IA" FontSize="12"/>
+                                            <TextBlock x:Name="LblAiThr" Text="0.45" HorizontalAlignment="Right" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                                        </DockPanel>
+                                        <Slider x:Name="SliderAiThreshold" Minimum="0.10" Maximum="0.90" Value="0.45" ValueChanged="SettingsSlider_ValueChanged"/>
+
+                                        <DockPanel>
+                                            <TextBlock Text="Douceur des contours" FontSize="12"/>
+                                            <TextBlock x:Name="LblAiSoft" Text="0.18" HorizontalAlignment="Right" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                                        </DockPanel>
+                                        <Slider x:Name="SliderAiSoftness" Minimum="0.02" Maximum="0.50" Value="0.18" ValueChanged="SettingsSlider_ValueChanged"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12">
+                                <StackPanel>
+                                    <TextBlock Text="Recadrage (Crop — masquer hors fond vert)" FontWeight="Bold" FontSize="13" Margin="0,0,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                                            <TextBlock Text="Gauche" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                            <Slider x:Name="SliderCropL" Minimum="0" Maximum="0.45" Value="0" ValueChanged="SettingsSlider_ValueChanged"/>
+                                            <TextBlock Text="Haut" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                            <Slider x:Name="SliderCropT" Minimum="0" Maximum="0.45" Value="0" ValueChanged="SettingsSlider_ValueChanged"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Margin="6,0,0,0">
+                                            <TextBlock Text="Droite" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                            <Slider x:Name="SliderCropR" Minimum="0" Maximum="0.45" Value="0" ValueChanged="SettingsSlider_ValueChanged"/>
+                                            <TextBlock Text="Bas" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                            <Slider x:Name="SliderCropB" Minimum="0" Maximum="0.45" Value="0" ValueChanged="SettingsSlider_ValueChanged"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- ONGLET 3 : CALIBRATION 3 POINTS + AJUSTEMENT FIN -->
+                <TabItem Header="3. Calibration">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6">
+                        <StackPanel>
+                            <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12" Margin="0,4,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Calibration guidée 3 points (sans tracker)" FontWeight="Bold" FontSize="14" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Tiens ta manette VR devant la webcam et clique sur son extrémité à 3 positions espacées (4 points pour calculer aussi le FOV)."
+                                               FontSize="11.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox x:Name="CalibHandCombo" Grid.Column="0" Margin="0,0,4,0" SelectionChanged="SettingsControl_Changed">
+                                            <ComboBoxItem Content="Manette Gauche"/>
+                                            <ComboBoxItem Content="Manette Droite" IsSelected="True"/>
+                                        </ComboBox>
+                                        <CheckBox x:Name="ChkOptimizeFov" Grid.Column="1" Content="Calculer FOV (4 pts)" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                    </Grid>
+
+                                    <WrapPanel Margin="0,2,0,6">
+                                        <Button x:Name="BtnStartCalib" Content="Lancer Calibration 3 Points" Style="{StaticResource AccentButton}" Click="StartCalibration_Click" Margin="0,0,6,6"/>
+                                        <Button Content="Annuler / Effacer" Click="CancelCalibration_Click" Margin="0,0,0,6"/>
+                                    </WrapPanel>
+
+                                    <TextBlock x:Name="CalibStatusText" Text="Prêt : lance Beat Saber puis clique Lancer Calibration."
+                                               FontSize="11.5" Foreground="#86EFAC" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,4">
+                                        <TextBlock Text="Réglage fin Caméra 3D (Temps réel)" FontWeight="Bold" FontSize="13.5"/>
+                                        <Button Content="Reset" Padding="8,2" FontSize="11" HorizontalAlignment="Right" Click="ResetCameraPose_Click"/>
+                                    </DockPanel>
+
+                                    <DockPanel><TextBlock Text="Position X (Gauche / Droite m)" FontSize="11.5"/><TextBlock x:Name="LblCamX" HorizontalAlignment="Right" FontSize="11.5" Foreground="{StaticResource AccentCyan}"/></DockPanel>
+                                    <Slider x:Name="SliderCamX" Minimum="-5" Maximum="5" Value="0" ValueChanged="CameraSlider_ValueChanged"/>
+
+                                    <DockPanel><TextBlock Text="Position Y (Hauteur m)" FontSize="11.5"/><TextBlock x:Name="LblCamY" HorizontalAlignment="Right" FontSize="11.5" Foreground="{StaticResource AccentCyan}"/></DockPanel>
+                                    <Slider x:Name="SliderCamY" Minimum="0.2" Maximum="3.5" Value="1.55" ValueChanged="CameraSlider_ValueChanged"/>
+
+                                    <DockPanel><TextBlock Text="Position Z (Recul / Avance m)" FontSize="11.5"/><TextBlock x:Name="LblCamZ" HorizontalAlignment="Right" FontSize="11.5" Foreground="{StaticResource AccentCyan}"/></DockPanel>
+                                    <Slider x:Name="SliderCamZ" Minimum="-5" Maximum="5" Value="-2.35" ValueChanged="CameraSlider_ValueChanged"/>
+
+                                    <DockPanel><TextBlock Text="Angle Pitch (Haut / Bas °)" FontSize="11.5"/><TextBlock x:Name="LblCamPitch" HorizontalAlignment="Right" FontSize="11.5" Foreground="{StaticResource AccentCyan}"/></DockPanel>
+                                    <Slider x:Name="SliderCamPitch" Minimum="-60" Maximum="60" Value="6" ValueChanged="CameraSlider_ValueChanged"/>
+
+                                    <DockPanel><TextBlock Text="Angle Yaw (Gauche / Droite °)" FontSize="11.5"/><TextBlock x:Name="LblCamYaw" HorizontalAlignment="Right" FontSize="11.5" Foreground="{StaticResource AccentCyan}"/></DockPanel>
+                                    <Slider x:Name="SliderCamYaw" Minimum="-180" Maximum="180" Value="0" ValueChanged="CameraSlider_ValueChanged"/>
+
+                                    <DockPanel><TextBlock Text="Angle Roll (Inclinaison °)" FontSize="11.5"/><TextBlock x:Name="LblCamRoll" HorizontalAlignment="Right" FontSize="11.5" Foreground="{StaticResource AccentCyan}"/></DockPanel>
+                                    <Slider x:Name="SliderCamRoll" Minimum="-30" Maximum="30" Value="0" ValueChanged="CameraSlider_ValueChanged"/>
+
+                                    <DockPanel><TextBlock Text="FOV Vertical (° — ~52° C920, ~55° std)" FontSize="11.5"/><TextBlock x:Name="LblCamFov" HorizontalAlignment="Right" FontSize="11.5" Foreground="{StaticResource AccentCyan}"/></DockPanel>
+                                    <Slider x:Name="SliderCamFov" Minimum="28" Maximum="95" Value="55" ValueChanged="CameraSlider_ValueChanged"/>
+
+                                    <DockPanel><TextBlock Text="Plan de coupe joueur (Profondeur m)" FontSize="11.5"/><TextBlock x:Name="LblDepthOff" HorizontalAlignment="Right" FontSize="11.5" Foreground="{StaticResource AccentCyan}"/></DockPanel>
+                                    <Slider x:Name="SliderDepthOffset" Minimum="-1.0" Maximum="1.0" Value="0" ValueChanged="CameraSlider_ValueChanged"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12">
+                                <StackPanel>
+                                    <TextBlock Text="Profils Caméra sauvegardés" FontWeight="Bold" FontSize="13" Margin="0,0,0,6"/>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtProfileName" Text="Bureau" Grid.Column="0" Margin="0,0,6,0"/>
+                                        <Button Content="Sauver" Grid.Column="1" Style="{StaticResource PrimaryButton}" Click="SaveProfile_Click"/>
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox x:Name="ProfilesCombo" Grid.Column="0" Margin="0,0,6,0"/>
+                                        <Button Content="Charger" Grid.Column="1" Click="LoadProfile_Click" Margin="0,0,4,0"/>
+                                        <Button Content="Suppr." Grid.Column="2" Click="DeleteProfile_Click"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- ONGLET 4 : SORTIE OBS -->
+                <TabItem Header="4. Sortie OBS">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6">
+                        <StackPanel>
+                            <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12" Margin="0,4,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="1. Sortie Spout2 (Recommandé — 0 latence GPU)" FontWeight="Bold" FontSize="14" Foreground="{StaticResource AccentCyan}"/>
+                                    <CheckBox x:Name="ChkEnableSpout" Content="Activer le flux Spout2 natif" IsChecked="True"
+                                              Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                        <TextBlock Text="Nom Spout2 : " VerticalAlignment="Center" FontSize="12"/>
+                                        <TextBox x:Name="TxtSpoutName" Text="VortexMR" Width="170" LostFocus="SpoutName_LostFocus"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="SpoutDetailText" FontSize="11.5" Foreground="{StaticResource AccentGreen}" TextWrapping="Wrap"
+                                               Text="Dans OBS : ajoute une source « Spout2 Capture » et sélectionne « VortexMR »."/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="2. Fenêtre de sortie dédiée (Zéro plugin OBS)" FontWeight="Bold" FontSize="14" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Ouvre une fenêtre 16:9 propre sans interface à capturer dans OBS avec « Capture de fenêtre ». Double-clic ou F11 pour masquer les bordures."
+                                               FontSize="11.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <Button x:Name="BtnPopoutWindow" Content="Ouvrir la Fenêtre OBS dédiée" Style="{StaticResource PrimaryButton}" Click="ToggleOutputWindow_Click"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="3. Caméra Virtuelle Windows (UnityCapture)" FontWeight="Bold" FontSize="14" Margin="0,0,0,4"/>
+                                    <CheckBox x:Name="ChkEnableVirtualCam" Content="Envoyer le rendu vers la Caméra Virtuelle"
+                                              Checked="SettingsControl_Changed" Unchecked="SettingsControl_Changed"/>
+                                    <TextBlock x:Name="VirtualCamStatusText" FontSize="11.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+            </TabControl>
+        </Border>
+    </Grid>
+</Window>
