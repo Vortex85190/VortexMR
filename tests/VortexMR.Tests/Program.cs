@@ -48,6 +48,7 @@ namespace VortexMR.Tests
             TestVrRuntimeDetection();
             TestHlslShaderAndD3D11Compositor();
             TestSyntheticTestCameras();
+            TestOnnxDirectMlAiSegmentation();
             TestD3D11ZeroCopySharedTextureInterop();
             TestSpout2SharedMemoryProtocol();
 
@@ -202,6 +203,25 @@ namespace VortexMR.Tests
                 greenFrame != null && greenFrame.Length == 320 * 180 * 4 && greenFrame[1] > 180);
             Assert("Built-in Living Room (no green screen) test simulator generates valid BGRA frame",
                 roomFrame != null && roomFrame.Length == 320 * 180 * 4);
+        }
+
+        private static void TestOnnxDirectMlAiSegmentation()
+        {
+            if (!System.IO.File.Exists(AiBackgroundRemover.DefaultModelPath))
+            {
+                Console.WriteLine("  SKIP: selfie_segmentation.onnx not downloaded yet");
+                return;
+            }
+            using var ai = new AiBackgroundRemover();
+            bool loaded = ai.TryLoadExistingModel();
+            Console.WriteLine($"    AI Status: {ai.StatusText}");
+            Assert("AiBackgroundRemover loads selfie_segmentation.onnx cleanly", loaded && ai.IsModelLoaded);
+            byte[] room = WebcamCaptureService.RenderSyntheticFrame(false, true, 640, 360, 0.2);
+            byte[] matte = null;
+            bool ran = ai.TryRunSegmentation(room, 640, 360, ref matte, out int mw, out int mh);
+            Assert("AiBackgroundRemover runs real-time inference and outputs valid R8 matte",
+                ran && matte != null && matte.Length == mw * mh && mw >= 128 && mh >= 128,
+                $"ran={ran} {mw}x{mh}");
         }
 
         private static void TestD3D11ZeroCopySharedTextureInterop()
