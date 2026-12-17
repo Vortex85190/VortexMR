@@ -24,8 +24,13 @@ namespace VortexMR.Bridge
         private object _charRight;
         private MethodInfo _tryGetVec3;
         private MethodInfo _tryGetQuat;
+        private MethodInfo _tryGetFloat;
+        private MethodInfo _tryGetBool;
         private object _usagePos;
         private object _usageRot;
+        private object _usageTrigger;
+        private object _usageTriggerBtn;
+        private object _usageGrip;
         private object _nodeHead;
         private object _nodeLeft;
         private object _nodeRight;
@@ -61,8 +66,14 @@ namespace VortexMR.Bridge
 
                     FieldInfo posField = commonUsagesType.GetField("devicePosition", BindingFlags.Public | BindingFlags.Static);
                     FieldInfo rotField = commonUsagesType.GetField("deviceRotation", BindingFlags.Public | BindingFlags.Static);
+                    FieldInfo trigField = commonUsagesType.GetField("trigger", BindingFlags.Public | BindingFlags.Static);
+                    FieldInfo trigBtnField = commonUsagesType.GetField("triggerButton", BindingFlags.Public | BindingFlags.Static);
+                    FieldInfo gripField = commonUsagesType.GetField("grip", BindingFlags.Public | BindingFlags.Static);
                     _usagePos = posField?.GetValue(null);
                     _usageRot = rotField?.GetValue(null);
+                    _usageTrigger = trigField?.GetValue(null);
+                    _usageTriggerBtn = trigBtnField?.GetValue(null);
+                    _usageGrip = gripField?.GetValue(null);
 
                     Type deviceType = _getDeviceAtXrNode?.ReturnType;
                     if (deviceType != null && _usagePos != null && _usageRot != null)
@@ -76,6 +87,10 @@ namespace VortexMR.Bridge
                                 _tryGetVec3 = m;
                             else if (ps[0].ParameterType == _usageRot.GetType())
                                 _tryGetQuat = m;
+                            else if (_usageTrigger != null && ps[0].ParameterType == _usageTrigger.GetType())
+                                _tryGetFloat = m;
+                            else if (_usageTriggerBtn != null && ps[0].ParameterType == _usageTriggerBtn.GetType())
+                                _tryGetBool = m;
                         }
 
                         // Characteristics fallback (extra reliability on Meta Link / Virtual Desktop VDXR OpenXR!)
@@ -128,9 +143,23 @@ namespace VortexMR.Bridge
 
         public bool TryGetNodePose(int which, out Vector3 pos, out Quaternion rot)
         {
+            return TryGetNodePoseAndTrigger(which, out pos, out rot, out _, out _, out _);
+        }
+
+        public bool TryGetNodePoseAndTrigger(
+            int which,
+            out Vector3 pos,
+            out Quaternion rot,
+            out float triggerValue,
+            out bool triggerPressed,
+            out bool gripPressed)
+        {
             EnsureInitialized();
             pos = Vector3.zero;
             rot = Quaternion.identity;
+            triggerValue = 0f;
+            triggerPressed = false;
+            gripPressed = false;
 
             // Modern InputDevices path
             if (_getDeviceAtXrNode != null && _tryGetVec3 != null && _tryGetQuat != null)
@@ -153,7 +182,10 @@ namespace VortexMR.Bridge
                         if (okR) rot = (Quaternion)_args2[1];
 
                         if (okP && pos.sqrMagnitude > 0.0001f)
+                        {
+                            if (which != 0) ReadControllerTrigger(dev, out triggerValue, out triggerPressed, out gripPressed);
                             return true;
+                        }
                     }
 
                     // Characteristics fallback for OpenXR / Meta Link / Virtual Desktop VDXR controllers
@@ -177,7 +209,10 @@ namespace VortexMR.Bridge
                             bool okR = (bool)_tryGetQuat.Invoke(cDev, _args2);
                             if (okR) rot = (Quaternion)_args2[1];
                             if (pos.sqrMagnitude > 0.0001f)
+                            {
+                                if (which != 0) ReadControllerTrigger(cDev, out triggerValue, out triggerPressed, out gripPressed);
                                 return true;
+                            }
                         }
                     }
                 }
@@ -199,6 +234,41 @@ namespace VortexMR.Bridge
             }
 
             return false;
+        }
+
+        private void ReadControllerTrigger(object dev, out float triggerVal, out bool triggerPressed, out bool gripPressed)
+        {
+            triggerVal = 0f;
+            triggerPressed = false;
+            gripPressed = false;
+            try
+            {
+                if (_tryGetFloat != null && _usageTrigger != null)
+                {
+                    _args2[0] = _usageTrigger;
+                    _args2[1] = 0f;
+                    if ((bool)_tryGetFloat.Invoke(dev, _args2))
+                        triggerVal = (float)_args2[1];
+                }
+                if (_tryGetBool != null && _usageTriggerBtn != null)
+                {
+                    _args2[0] = _usageTriggerBtn;
+                    _args2[1] = false;
+                    if ((bool)_tryGetBool.Invoke(dev, _args2))
+                        triggerPressed = (bool)_args2[1];
+                }
+                if (triggerVal >= 0.65f) triggerPressed = true;
+                else if (triggerPressed && triggerVal < 0.01f) triggerVal = 1.0f;
+
+                if (_tryGetFloat != null && _usageGrip != null)
+                {
+                    _args2[0] = _usageGrip;
+                    _args2[1] = 0f;
+                    if ((bool)_tryGetFloat.Invoke(dev, _args2) && (float)_args2[1] >= 0.65f)
+                        gripPressed = true;
+                }
+            }
+            catch { }
         }
 
         private static Type FindType(string fullName)

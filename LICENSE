@@ -1,21 +1,61 @@
-MIT License
+VortexMR — Proprietary Source-Restricted License (All Rights Reserved)
+Copyright (c) 2026 Vortex85190. All rights reserved.
 
-Copyright (c) 2026 Vortex85190
+========================================================================
+ENGLISH — STRICT PROHIBITION ON SOURCE CODE RETRANSMISSION
+========================================================================
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Ownership
+   All rights, title, and interest in and to the VortexMR software, source
+   code, shaders, bridges, documentation, assets, and related materials
+   (collectively, the "Software") are and shall remain the exclusive
+   property of the copyright holder (Vortex85190).
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. Strict Prohibition on Copying, Sharing, or Retransmitting Source Code
+   WITHOUT THE PRIOR EXPLICIT WRITTEN PERMISSION OF THE COPYRIGHT HOLDER,
+   YOU MAY NOT:
+   - Copy, reproduce, distribute, publish, upload, mirror, re-host,
+     transmit, or retransmit the source code (in whole or in part) in any
+     form or by any means (public or private repositories, archives,
+     websites, Discord servers, file-sharing services, or AI training
+     datasets);
+   - Modify, fork publicly, create derivative works from, sublicense,
+     sell, rent, lease, or commercially exploit the Software or its
+     source code;
+   - Decompile, disassemble, or redistribute compiled binaries containing
+     extracted source code without explicit authorization.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+3. No Implied License
+   Access to this private repository does not grant any license or right
+   to redistribute or retransmit any portion of the Software.
+
+4. Disclaimer
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE
+   FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM THE USE OF THE
+   SOFTWARE.
+
+========================================================================
+FRANÇAIS — INTERDICTION DE RETRANSMISSION DU CODE SOURCE
+========================================================================
+
+1. Propriété exclusive
+   L'ensemble du logiciel VortexMR, incluant le code source, les shaders,
+   les bridges Unity/Beat Saber, la documentation et les ressources
+   graphiques, est la propriété exclusive de son auteur (Vortex85190).
+   Tous droits réservés.
+
+2. Interdiction formelle de retransmission et redistribution du code source
+   SANS AUTORISATION ÉCRITE EXPLICITE ET PRÉALABLE DE L'AUTEUR, IL EST
+   STRICTEMENT INTERDIT DE :
+   - Copier, partager, publier, héberger, diffuser, transférer ou
+     retransmettre tout ou partie du code source, sous quelque forme ou
+     support que ce soit (dépôt Git public ou privé, archive, site web,
+     Discord, service de partage de fichiers, etc.) ;
+   - Vendre, louer, sous-licencier, monétiser ou exploiter commercialement
+     le logiciel ou son code source ;
+   - Créer et redistribuer des œuvres dérivées à partir de ce code source.
+
+3. Aucune licence implicite
+   L'accès à ce dépôt privé ne confère aucun droit de redistribution ni
+   de retransmission du code source.

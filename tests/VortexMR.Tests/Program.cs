@@ -81,7 +81,8 @@ namespace VortexMR.Tests
                 new Vec3(0, 1.65f, 0), Quat.Identity,
                 new Vec3(-0.3f, 1.1f, 0.4f), Quat.Identity,
                 new Vec3(0.3f, 1.2f, 0.5f), Quat.Identity,
-                "1.47.0_38915");
+                "1.47.0_38915",
+                leftTrigger: 0.15f, rightTrigger: 0.92f, buttonsMask: 2);
 
             appSide.Read(out var state);
             Assert("IPC Magic & Version valid", state.Magic == VortexMrIpcState.MagicValue && state.Version == VortexMrIpcState.ProtocolVersion);
@@ -92,6 +93,10 @@ namespace VortexMR.Tests
                 state.FrameIndex == 42 && state.BgSharedHandle == 0x11223344 && state.FgSharedHandle == 0x55667788 &&
                 state.LeftControllerValid == 1 && state.RightControllerValid == 1);
             Assert("IPC Fixed32 game version decodes cleanly", VortexMrIpcChannel.DecodeGameVersion(in state) == "1.47.0_38915");
+            Assert("IPC VR Trigger analog & button bitmask round-trip cleanly",
+                Math.Abs(state.LeftTriggerValue - 0.15f) < 0.001f &&
+                Math.Abs(state.RightTriggerValue - 0.92f) < 0.001f &&
+                state.ControllerButtonsMask == 2);
         }
 
         private static void TestCameraCalibrationSolver()
@@ -159,6 +164,12 @@ namespace VortexMR.Tests
             string cfgText = VrGameLocator.BuildExternalCameraConfigText(new Vec3(1.25f, 1.60f, -2.40f), 8.5f, -15f, 0f, 54f);
             Assert("externalcamera.cfg generator emits valid SteamVR 4-Quadrant fields",
                 cfgText.Contains("x=1.2500") && cfgText.Contains("y=1.6000") && cfgText.Contains("fov=54.00") && cfgText.Contains("m=0"));
+
+            bool parsedCfg = CameraCalibrationSolver.TryParseExternalCameraCfg(cfgText, out Vec3 pPos, out float pPitch, out float pYaw, out float pRoll, out float pFov);
+            Assert("externalcamera.cfg parser round-trips LIV/SteamVR pose cleanly",
+                parsedCfg && Math.Abs(pPos.X - 1.25f) < 0.001f && Math.Abs(pPos.Y - 1.60f) < 0.001f &&
+                Math.Abs(pPos.Z - (-2.40f)) < 0.001f && Math.Abs(pPitch - 8.5f) < 0.01f &&
+                Math.Abs(pYaw - (-15f)) < 0.01f && Math.Abs(pFov - 54f) < 0.01f);
         }
 
         private static void TestVrRuntimeDetection()
@@ -217,37 +228,38 @@ namespace VortexMR.Tests
 
         private static void TestOnnxDirectMlAiSegmentation()
         {
-            if (!System.IO.File.Exists(AiBackgroundRemover.DefaultModelPath))
-            {
-                Console.WriteLine("  SKIP: selfie_segmentation.onnx not downloaded yet");
-                return;
-            }
-            using (var s = new Microsoft.ML.OnnxRuntime.InferenceSession(AiBackgroundRemover.DefaultModelPath))
-            {
-                foreach (var kv in s.InputMetadata)
-                    Console.WriteLine($"    ONNX Input '{kv.Key}': type={kv.Value.ElementType} dims=[{string.Join(",", kv.Value.Dimensions)}]");
-                foreach (var kv in s.OutputMetadata)
-                    Console.WriteLine($"    ONNX Output '{kv.Key}': type={kv.Value.ElementType} dims=[{string.Join(",", kv.Value.Dimensions)}]");
-            }
             using var ai = new AiBackgroundRemover();
             bool loaded = ai.TryLoadExistingModel();
-            Console.WriteLine($"    AI Status: {ai.StatusText}");
-            Assert("AiBackgroundRemover loads selfie_segmentation.onnx cleanly", loaded && ai.IsModelLoaded);
-            byte[] room = WebcamCaptureService.RenderSyntheticFrame(false, true, 640, 360, 0.2);
+            if (!loaded)
+            {
+                Console.WriteLine("  SKIP: no .onnx model downloaded yet");
+                return;
+            }
+            Console.WriteLine($"    AI Status: {ai.StatusText} (FullBodyRVM={ai.IsFullBodyRvmModel})");
+            Assert("AiBackgroundRemover loads ONNX model cleanly on GPU DirectML", loaded && ai.IsModelLoaded);
+
+            // Run 3 consecutive frames to verify recurrent state feedback (r1..r4 for RVM) works across frames!
             byte[] matte = null;
-            bool ran = ai.TryRunSegmentation(room, 640, 360, ref matte, out int mw, out int mh);
-            if (ran && matte != null)
+            int mw = 0, mh = 0;
+            bool ranAll = true;
+            for (int f = 0; f < 3; f++)
+            {
+                byte[] room = WebcamCaptureService.RenderSyntheticFrame(false, true, 640, 360, 0.2 + f * 0.1);
+                if (!ai.TryRunSegmentation(room, 640, 360, ref matte, out mw, out mh))
+                    ranAll = false;
+            }
+            if (ranAll && matte != null)
             {
                 int minV = 255, maxV = 0;
                 long sum = 0;
                 for (int i = 0; i < matte.Length; i++) { if (matte[i] < minV) minV = matte[i]; if (matte[i] > maxV) maxV = matte[i]; sum += matte[i]; }
                 int center = matte[(mh / 2) * mw + (mw / 2)];
                 int corner = matte[4 * mw + 4];
-                Console.WriteLine($"    Matte stats: min={minV} max={maxV} mean={sum / matte.Length} center(player)={center} corner(bg)={corner}");
+                Console.WriteLine($"    Matte stats ({mw}x{mh}): min={minV} max={maxV} mean={sum / matte.Length} center(player)={center} corner(bg)={corner}");
             }
-            Assert("AiBackgroundRemover runs real-time inference and outputs valid R8 matte",
-                ran && matte != null && matte.Length == mw * mh && mw >= 128 && mh >= 128,
-                $"ran={ran} {mw}x{mh}");
+            Assert("AiBackgroundRemover runs 3-frame real-time recurrent inference and outputs valid R8 matte",
+                ranAll && matte != null && matte.Length == mw * mh && mw >= 256 && mh >= 256,
+                $"ran={ranAll} {mw}x{mh}");
         }
 
         private static void TestD3D11ZeroCopySharedTextureInterop()

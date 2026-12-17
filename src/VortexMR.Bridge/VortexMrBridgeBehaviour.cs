@@ -133,8 +133,9 @@ namespace VortexMR.Bridge
                 hmdRot = _cachedMainCam.transform.localRotation;
             }
 
-            bool leftOk = _xrTracker.TryGetNodePose(1, out Vector3 leftPos, out Quaternion leftRot);
-            bool rightOk = _xrTracker.TryGetNodePose(2, out Vector3 rightPos, out Quaternion rightRot);
+            bool leftOk = _xrTracker.TryGetNodePoseAndTrigger(1, out Vector3 leftPos, out Quaternion leftRot, out float leftTrig, out bool leftTrigBtn, out bool leftGripBtn);
+            bool rightOk = _xrTracker.TryGetNodePoseAndTrigger(2, out Vector3 rightPos, out Quaternion rightRot, out float rightTrig, out bool rightTrigBtn, out bool rightGripBtn);
+            int btnMask = (leftTrigBtn ? 1 : 0) | (rightTrigBtn ? 2 : 0) | (leftGripBtn ? 4 : 0) | (rightGripBtn ? 8 : 0);
 
             bool appAlive = (nowTicks - state.AppHeartbeatTicks) < AppTimeoutTicks && state.AppHeartbeatTicks > 0;
             bool shouldRender = appAlive && state.EnableCapture != 0 && _cachedMainCam != null;
@@ -213,7 +214,10 @@ namespace VortexMR.Bridge
                 leftRot: new Quat(leftRot.x, leftRot.y, leftRot.z, leftRot.w),
                 rightPos: new Vec3(rightPos.x, rightPos.y, rightPos.z),
                 rightRot: new Quat(rightRot.x, rightRot.y, rightRot.z, rightRot.w),
-                gameVersion: _gameVersion);
+                gameVersion: _gameVersion,
+                leftTrigger: leftTrig,
+                rightTrigger: rightTrig,
+                buttonsMask: btnMask);
         }
 
         private Camera FindActiveVrCamera()

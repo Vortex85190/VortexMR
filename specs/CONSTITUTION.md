@@ -1,0 +1,9 @@
+# VortexMR Constitution (Non-Negotiable Invariants)
+
+1. **Zero SteamVR Requirement**: VortexMR MUST work 100% natively with **Meta Quest Link / Air Link**, **Virtual Desktop (VDXR)**, and **SteamVR** without forcing SteamVR installation or runtime overhead.
+2. **Zero Game-Specific Bridge Dependencies**: `VortexMR.Bridge*` DLLs MUST compile strictly against `UnityEngine.CoreModule` + loader API (`IPA.Loader` / compile-time `BepInEx.Stub` / `MelonLoader.Stub`) with ZERO references to `Main.dll`, `SiraUtil.dll`, `BSML.dll`, or `UnityEngine.XRModule.dll`. All XR tracking and trigger inputs MUST be reflection-based so a single DLL runs across Unity 2018 → Unity 6 (Beat Saber `1.0` → `1.47+`).
+3. **Zero-Copy GPU Transfer (`0` ReadPixels)**: VR game Bridges MUST transfer Background and Foreground textures exclusively via DirectX 11 shared VRAM handles (`D3D11_RESOURCE_MISC_SHARED` + `CopyResource`), idling at 0% GPU cost when `VortexMR.exe` is closed.
+4. **Binary-Compatible Shared Memory IPC**: `VortexMrIpcState` MUST remain blittable (`Pack = 8`), isolate Game-written vs App-written sections, and append new fields strictly at the end so older deployed Bridges never corrupt memory.
+5. **Solo-Usable Calibration & Cutout**: Every calibration and no-green-screen workflow MUST be operable by **1 person alone in VR** (VR Trigger LIV-style target cross + frozen-frame fallback + full-body AI RVM / 3s Empty-Room subtraction).
+6. **Hardware-Verified Releases**: No change is considered complete until `.\scripts\verify-all.ps1` passes all 5 stages with **0 errors / 0 warnings** on real GPU hardware.
+7. **Proprietary Source Protection**: VortexMR source code is private and governed by its All-Rights-Reserved `LICENSE` prohibiting unauthorized redistribution or retransmission of source code.

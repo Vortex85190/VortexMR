@@ -200,9 +200,9 @@
                                     <TextBlock Text="Mode de détourage" FontWeight="Bold" FontSize="14" Margin="0,0,0,6"/>
                                     <ComboBox x:Name="KeyingModeCombo" SelectionChanged="KeyingModeCombo_SelectionChanged">
                                         <ComboBoxItem Content="Fond vert / bleu (Chroma Key GPU)" IsSelected="True"/>
-                                        <ComboBoxItem Content="Sans fond vert — IA Portrait (GPU DirectML)"/>
+                                        <ComboBoxItem Content="Sans fond vert — IA Corps Entier RVM (GPU DirectML)"/>
                                         <ComboBoxItem Content="Aucun (Webcam brute)"/>
-                                        <ComboBoxItem Content="Sans fond vert — Pièce vide (Idéal VR corps entier)"/>
+                                        <ComboBoxItem Content="Sans fond vert — Pièce vide (Fixe 3s)"/>
                                     </ComboBox>
 
                                     <!-- Panel Chroma Key -->
@@ -234,14 +234,14 @@
 
                                     <!-- Panel IA / Sans fond vert -->
                                     <StackPanel x:Name="AiPanel" Visibility="Collapsed" Margin="0,8,0,0">
-                                        <!-- Sous-panel IA Portrait -->
+                                        <!-- Sous-panel IA Corps Entier RVM / Portrait -->
                                         <StackPanel x:Name="AiModelControls">
                                             <TextBlock x:Name="AiStatusText" Text="Modèle IA non chargé" FontSize="11.5" Foreground="#FDE047" TextWrapping="Wrap" Margin="0,0,0,6"/>
                                             <WrapPanel Margin="0,0,0,6">
-                                                <Button x:Name="BtnDownloadAi" Content="Télécharger Modèle IA" Style="{StaticResource PrimaryButton}" Click="DownloadAiModel_Click" Margin="0,0,6,6"/>
+                                                <Button x:Name="BtnDownloadAi" Content="Télécharger IA Corps Entier (RVM)" Style="{StaticResource PrimaryButton}" Click="DownloadAiModel_Click" Margin="0,0,6,6"/>
                                                 <Button Content="Importer .onnx..." Click="ImportOnnx_Click" Margin="0,0,0,6"/>
                                             </WrapPanel>
-                                            <TextBlock Text="Astuce VR : l'IA Portrait est faite pour le buste. Si elle coupe tes bras/casque, choisis « Sans fond vert — Pièce vide » juste au-dessus !"
+                                            <TextBlock Text="RobustVideoMatting (RVM) fonctionne sur tout ton corps + casque VR en temps réel sur GPU DirectML. Alternative si la pièce ne bouge pas : « Pièce vide (Fixe 3s) »."
                                                        FontSize="11" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                                         </StackPanel>
 
@@ -302,13 +302,20 @@
                         <StackPanel>
                             <Border Background="{StaticResource BgCard}" CornerRadius="8" Padding="12" Margin="0,4,0,10">
                                 <StackPanel>
-                                    <TextBlock Text="Calibration 3 points — Mode 1 personne (Photo gelée)" FontWeight="Bold" FontSize="14" Foreground="{StaticResource AccentCyan}" Margin="0,0,0,4"/>
-                                    <TextBlock Text="1) Clique « Capturer Point » → tu as 4 secondes pour tenir ta manette devant la webcam.&#x0a;2) Au BIP, l'image SE GÈLE : va tranquillement à la souris et clique sur le bout de ta manette !&#x0a;3) Répète à 3 endroits différents (ex: gauche, droite, plus près/haut)."
-                                               FontSize="11.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Calibration Caméra 3D — Style LIV (Gâchette VR)" FontWeight="Bold" FontSize="14" Foreground="{StaticResource AccentCyan}" Margin="0,0,0,4"/>
 
-                                    <!-- Prérequis live -->
+                                    <ComboBox x:Name="CalibMethodCombo" Margin="0,0,0,6" SelectionChanged="CalibMethodCombo_SelectionChanged">
+                                        <ComboBoxItem Content="Méthode LIV : Croix cible + Gâchette VR (0 souris !)" IsSelected="True"/>
+                                        <ComboBoxItem Content="Méthode Photo gelée : 4s (ou Gâchette) → Clic souris"/>
+                                    </ComboBox>
+
+                                    <TextBlock x:Name="CalibGuideText"
+                                               Text="COMMENT FAIRE (comme LIV, tout seul sans toucher la souris) :&#x0a;1) Fixe bien ta webcam (ne la bouge plus après !).&#x0a;2) Clique « Lancer Calibration LIV » puis mets-toi face à l'écran.&#x0a;3) Point 1 (CENTRE) : approche ta manette (~40 cm devant la webcam), aligne sa gâchette sur la grande croix + → APPUIE SUR LA GÂCHETTE VR !&#x0a;4) Points 2 &amp; 3 (GAUCHE puis DROITE) : recule dans ta zone de jeu, aligne la manette sur la croix + → APPUIE SUR LA GÂCHETTE VR !"
+                                               FontSize="11.2" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                                    <!-- Prérequis live + Test Gâchette VR -->
                                     <Border Background="#0F172A" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,8">
-                                        <TextBlock x:Name="CalibPrereqText" Text="Vérification du jeu VR et de la caméra..." FontSize="11.5" Foreground="#FDE047" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="CalibPrereqText" Text="Vérification du jeu VR, de la caméra et de la gâchette..." FontSize="11.5" Foreground="#FDE047" TextWrapping="Wrap"/>
                                     </Border>
 
                                     <Grid Margin="0,0,0,6">
@@ -324,16 +331,17 @@
                                                   Checked="CalibOptions_Changed" Unchecked="CalibOptions_Changed"/>
                                     </Grid>
 
-                                    <CheckBox x:Name="ChkInstantCalib" Content="Capture instantanée (0s — si quelqu'un clique pour toi)" IsChecked="False" Margin="0,0,0,4"
+                                    <CheckBox x:Name="ChkInstantCalib" Content="Capture instantanée (0s — mode photo gelée)" IsChecked="False" Visibility="Collapsed" Margin="0,0,0,4"
                                               Checked="CalibOptions_Changed" Unchecked="CalibOptions_Changed"/>
-                                    <CheckBox x:Name="ChkShowCalibCrosshair" Content="Afficher le viseur live sur la manette VR (vérification)" IsChecked="True" Margin="0,0,0,8"/>
+                                    <CheckBox x:Name="ChkShowCalibCrosshair" Content="Afficher les 2 manettes virtuelles live (vérification LIV)" IsChecked="True" Margin="0,0,0,8"/>
 
                                     <WrapPanel Margin="0,0,0,6">
-                                        <Button x:Name="BtnStartCalib" Content="Capturer Point 1/3 (4s)" Style="{StaticResource AccentButton}" Click="StartCalibration_Click" Margin="0,0,6,6"/>
-                                        <Button Content="Recommencer / Annuler" Click="CancelCalibration_Click" Margin="0,0,0,6"/>
+                                        <Button x:Name="BtnStartCalib" Content="Lancer Calibration LIV (Gâchette VR)" Style="{StaticResource AccentButton}" Click="StartCalibration_Click" Margin="0,0,6,6"/>
+                                        <Button Content="Recommencer / Annuler" Click="CancelCalibration_Click" Margin="0,0,6,6"/>
+                                        <Button Content="Importer externalcamera.cfg (LIV)..." Click="ImportExternalCameraCfg_Click" Margin="0,0,0,6"/>
                                     </WrapPanel>
 
-                                    <TextBlock x:Name="CalibStatusText" Text="Prêt : vérifie que les 2 prérequis ci-dessus sont verts, puis clique « Capturer Point 1/3 »."
+                                    <TextBlock x:Name="CalibStatusText" Text="Prêt : vérifie que le jeu VR et la caméra sont verts ci-dessus, puis clique « Lancer Calibration LIV »."
                                                FontSize="11.5" Foreground="#86EFAC" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>

@@ -426,6 +426,52 @@ namespace VortexMR.Shared
             return true;
         }
 
+        /// <summary>
+        /// Parses a standard LIV / SteamVR externalcamera.cfg file (x, y, z, rx, ry, rz, fov)
+        /// so users migrating from LIV can import their calibrated camera pose in 1 click.
+        /// </summary>
+        public static bool TryParseExternalCameraCfg(
+            string content,
+            out Vec3 position,
+            out float pitchDeg,
+            out float yawDeg,
+            out float rollDeg,
+            out float verticalFovDeg)
+        {
+            position = new Vec3(0f, 1.55f, -2.35f);
+            pitchDeg = 6f; yawDeg = 0f; rollDeg = 0f; verticalFovDeg = 55f;
+            if (string.IsNullOrWhiteSpace(content)) return false;
+
+            float x = 0f, y = 1.55f, z = -2.35f;
+            bool gotAnyPos = false;
+            var lines = content.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("#") || line.StartsWith("//")) continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = line.Substring(0, eq).Trim().ToLowerInvariant();
+                string valStr = line.Substring(eq + 1).Trim();
+                if (!float.TryParse(valStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v))
+                    continue;
+
+                switch (key)
+                {
+                    case "x": x = v; gotAnyPos = true; break;
+                    case "y": y = v; gotAnyPos = true; break;
+                    case "z": z = v; gotAnyPos = true; break;
+                    case "rx": pitchDeg = (float)NormalizeAngle(v); break;
+                    case "ry": yawDeg = (float)NormalizeAngle(v); break;
+                    case "rz": rollDeg = (float)NormalizeAngle(v); break;
+                    case "fov": verticalFovDeg = (float)Clamp(v, 25.0, 100.0); break;
+                }
+            }
+
+            position = new Vec3(x, y, z);
+            return gotAnyPos;
+        }
+
         private static double Clamp(double v, double min, double max) => v < min ? min : (v > max ? max : v);
 
         private static double NormalizeAngle(double deg)

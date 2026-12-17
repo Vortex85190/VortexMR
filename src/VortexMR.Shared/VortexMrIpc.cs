@@ -87,6 +87,11 @@ namespace VortexMR.Shared
         public float FarClip;             // Background far clip (default 1000)
         public int UseChromaForeground;   // 0 = Alpha/Luma transparent black clear, 1 = Pure black clear
         public int Reserved0;
+
+        // --- Game -> App Extended VR Controller Inputs (appended at end for binary compatibility!) ---
+        public float LeftTriggerValue;    // 0.0 .. 1.0 analog trigger pull
+        public float RightTriggerValue;   // 0.0 .. 1.0 analog trigger pull
+        public int ControllerButtonsMask; // bit0=LeftTrigger, bit1=RightTrigger, bit2=LeftGrip, bit3=RightGrip
     }
 
     /// <summary>
@@ -168,7 +173,10 @@ namespace VortexMR.Shared
             Vec3 hmdPos, Quat hmdRot,
             Vec3 leftPos, Quat leftRot,
             Vec3 rightPos, Quat rightRot,
-            string gameVersion)
+            string gameVersion,
+            float leftTrigger = 0f,
+            float rightTrigger = 0f,
+            int buttonsMask = 0)
         {
             if (_disposed) return;
             _accessor.Write(0, VortexMrIpcState.MagicValue);
@@ -198,6 +206,10 @@ namespace VortexMR.Shared
             _accessor.Write((int)Marshal.OffsetOf<VortexMrIpcState>(nameof(VortexMrIpcState.GameVersionPart1)), p1);
             _accessor.Write((int)Marshal.OffsetOf<VortexMrIpcState>(nameof(VortexMrIpcState.GameVersionPart2)), p2);
             _accessor.Write((int)Marshal.OffsetOf<VortexMrIpcState>(nameof(VortexMrIpcState.GameVersionPart3)), p3);
+
+            _accessor.Write((int)Marshal.OffsetOf<VortexMrIpcState>(nameof(VortexMrIpcState.LeftTriggerValue)), leftTrigger);
+            _accessor.Write((int)Marshal.OffsetOf<VortexMrIpcState>(nameof(VortexMrIpcState.RightTriggerValue)), rightTrigger);
+            _accessor.Write((int)Marshal.OffsetOf<VortexMrIpcState>(nameof(VortexMrIpcState.ControllerButtonsMask)), buttonsMask);
         }
 
         /// <summary>
